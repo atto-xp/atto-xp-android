@@ -1,0 +1,14 @@
+name: AttoXP Android host permission reference
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  android-host-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run lifecycle permission host reference, NOT Kotlin/JNI/device
+        run: node --test tests/*.test.mjs
