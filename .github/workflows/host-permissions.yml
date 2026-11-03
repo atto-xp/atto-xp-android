@@ -15,7 +15,7 @@ jobs:
       - name: Verify exact source head
         env:
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA", fixed upstream commit
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - name: Run lifecycle permission host reference, NOT Kotlin/JNI/device
         run: node --test tests/*.test.mjs
       - name: Compile and execute Kotlin gate with test-only fake Looper
