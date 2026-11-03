@@ -12,3 +12,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run lifecycle permission host reference, NOT Kotlin/JNI/device
         run: node --test tests/*.test.mjs
+      - name: Compile and execute Kotlin gate with test-only fake Looper
+        shell: bash
+        run: |
+          mkdir -p .build
+          kotlinc native/AttoXPSceneGate.kt tests/android/os/Looper.kt tests/AttoXPSceneGateHostTest.kt -include-runtime -d .build/attoxp-android-host.jar
+          java -jar .build/attoxp-android-host.jar
