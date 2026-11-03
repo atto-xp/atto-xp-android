@@ -18,3 +18,12 @@ jobs:
           mkdir -p .build
           kotlinc native/AttoXPSceneGate.kt tests/android/os/Looper.kt tests/AttoXPSceneGateHostTest.kt -include-runtime -d .build/attoxp-android-host.jar
           java -jar .build/attoxp-android-host.jar
+      - name: Compile real Android Views counter against Android SDK
+        shell: bash
+        run: |
+          mkdir -p .build
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          ANDROID_JAR="$(find "$SDK_ROOT/platforms" -mindepth 2 -maxdepth 2 -name android.jar | sort -V | tail -n 1)"
+          test -f "$ANDROID_JAR"
+          kotlinc -cp "$ANDROID_JAR" native/AttoXPSceneGate.kt native/AttoXPCounterView.kt -d .build/attoxp-android-sdk.jar
+          test -s .build/attoxp-android-sdk.jar
