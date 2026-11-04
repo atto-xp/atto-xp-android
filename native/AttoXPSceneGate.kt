@@ -33,11 +33,26 @@ class AttoXPSceneGate {
         return true
     }
 
+    // Trusted host teardown only. An unknown scene must not poison a future
+    // legitimate registration by consuming an irreversible tombstone.
     fun close(scene: Long) {
         if (!onUiThread()) return
-        scenes[scene]?.alive = false
+        val record = scenes[scene] ?: return
+        record.alive = false
         retiredSceneIds.add(scene)
         // Native code must cancel outstanding callbacks before releasing View refs.
+    }
+
+    // A guest/runtime bridge must call this owner-checked form, never the
+    // unbound host teardown above. Denial has no state-changing side effects.
+    fun closeOwned(app: Long, scene: Long, owner: Long, generation: Long): Boolean {
+        if (!onUiThread()) return false
+        val record = scenes[scene] ?: return false
+        if (!record.alive || record.app != app || record.owner != owner ||
+            record.generation != generation) return false
+        record.alive = false
+        retiredSceneIds.add(scene)
+        return true
     }
 
     fun preflight(
