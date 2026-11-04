@@ -40,6 +40,12 @@ jobs:
         run: |
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n axp -k "system-images;android-34;google_apis;x86_64" -d pixel_5 --force
+          # Pixel_5 hardware profile defaults to ~6 GiB userdata and ignores
+          # only changing the runtime -partition-size flag on this emulator.
+          avd_config="$ANDROID_AVD_HOME/axp.avd/config.ini"
+          sed -i '/^disk.dataPartition.size=/d' "$avd_config"
+          printf '%s\n' 'disk.dataPartition.size=512M' >> "$avd_config"
+          grep -F 'disk.dataPartition.size=512M' "$avd_config"
           # Hosted runners have roughly 7 GiB free after SDK/NDK install.
           # A 2 GiB userdata allocation caused emulator FATAL (needed 7372 MiB).
           # Headless smoke fits in 512 MiB; never delete the SDK used by the build.
