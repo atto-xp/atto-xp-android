@@ -3,6 +3,27 @@ import org.attoxp.android.AttoXPSceneGate
 
 // JVM host policy checks compiled against test-only fake android.os.Looper.
 fun main() {
+    // Unknown-scene closes must not poison future legitimate scene IDs.
+    val closeFence = AttoXPSceneGate()
+    closeFence.close(77)
+    check(closeFence.register(5,77,11,1))
+    // Owner checks must deny cross-app, cross-actor and stale generations,
+    // without changing the native scene's admission state.
+    check(!closeFence.closeOwned(6,77,11,1))
+    check(!closeFence.closeOwned(5,77,12,1))
+    check(!closeFence.closeOwned(5,77,11,2))
+    check(!closeFence.closeOwned(5,78,11,1))
+    var wrongThreadClose = true
+    val badCloser = Thread { wrongThreadClose = closeFence.closeOwned(5,77,11,1) }
+    badCloser.start()
+    badCloser.join()
+    check(!wrongThreadClose)
+    check(closeFence.preflight(5,77,11,1,0,5,1,true,true,true) ==
+          AttoXPDecision.PREFLIGHT_ONLY)
+    check(closeFence.closeOwned(5,77,11,1))
+    check(!closeFence.closeOwned(5,77,11,1))
+    check(!closeFence.register(5,77,11,2))
+
     val gate = AttoXPSceneGate()
     check(gate.register(1, 2, 3, 4))
     check(!gate.register(1, 2, 3, 4))
