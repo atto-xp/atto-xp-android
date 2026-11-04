@@ -40,7 +40,11 @@ jobs:
         run: |
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n axp -k "system-images;android-34;google_apis;x86_64" -d pixel_5 --force
-          nohup "$ANDROID_HOME/emulator/emulator" -avd axp -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -partition-size 2048 > emulator.log 2>&1 &
+          # Hosted runners have roughly 7 GiB free after SDK/NDK install.
+          # A 2 GiB userdata allocation caused emulator FATAL (needed 7372 MiB).
+          # Headless smoke fits in 512 MiB; never delete the SDK used by the build.
+          df -h "$ANDROID_AVD_HOME"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd axp -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -partition-size 512 > emulator.log 2>&1 &
           emulator_pid=$!
           adb="$ANDROID_HOME/platform-tools/adb"
           for _ in $(seq 1 60); do
