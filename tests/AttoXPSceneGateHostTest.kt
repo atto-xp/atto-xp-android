@@ -52,5 +52,14 @@ fun main() {
     gate.close(2)
     check(admit() == AttoXPDecision.STALE_OR_WRONG_OWNER)
     check(!gate.register(1,2,3,6))
+    val race = AttoXPSceneGate()
+    check(race.register(9,10,11,12))
+    check(race.commitTrusted(9,10,11,12,0,5,1,true,true,true) {
+        race.close(10)
+        true
+    } == AttoXPDecision.QUARANTINED)
+    check(race.preflight(9,10,11,12,0,5,1,true,true,true) ==
+          AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(!race.register(9,10,11,13))
     println("Kotlin Android gate JVM/fake-Looper HOST tests: PASS (NOT SDK/emulator)")
 }

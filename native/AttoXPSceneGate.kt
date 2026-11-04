@@ -76,6 +76,13 @@ class AttoXPSceneGate {
         committing = true
         try {
             if (!nativeMutation()) return AttoXPDecision.REJECTED_OPERATION
+            // Synchronous native code may close/revoke this scene reentrantly.
+            // Never commit or report success against a retired scene.
+            if (!record.alive || retiredSceneIds.contains(scene)) {
+                record.alive = false
+                retiredSceneIds.add(scene)
+                return AttoXPDecision.QUARANTINED
+            }
             record.revision += 1
             return AttoXPDecision.COMMITTED
         } catch (t: Throwable) {
