@@ -1,0 +1,66 @@
+name: AttoXP Android emulator smoke
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2, fixed upstream commit
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify exact source head
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Vendored sources match SHA256SUMS
+        run: cd vendor/attoxp && sha256sum -c SHA256SUMS
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install SDK packages
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "AXP_NDK_VERSION=$(basename "$ANDROID_NDK_LATEST_HOME")" >> "$GITHUB_ENV"
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdk" --licenses > /dev/null || true
+          "$sdk" "platforms;android-34" "build-tools;34.0.0" "cmake;3.22.1" platform-tools emulator "system-images;android-34;google_apis;x86_64" > /dev/null
+      - name: Build the counter APK for arm64-v8a and x86_64
+        run: AXP_APP_NAME=counter AXP_ACTION=build bash scripts/build.sh
+      - name: Boot the emulator
+        timeout-minutes: 12
+        run: |
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n axp -k "system-images;android-34;google_apis;x86_64" -d pixel_5 --force
+          nohup "$ANDROID_HOME/emulator/emulator" -avd axp -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          emulator_pid=$!
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for _ in $(seq 1 60); do
+            kill -0 "$emulator_pid" || { echo "emulator exited:"; cat emulator.log; exit 1; }
+            [ "$("$adb" get-state 2>/dev/null)" = device ] && break
+            sleep 2
+          done
+          for _ in $(seq 1 150); do
+            [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            sleep 4
+          done
+          [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
+      - name: Counter on real Android Views in the emulator
+        run: AXP_APP_NAME=counter AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/counter bash scripts/build.sh
+      - name: Navigation on real Android Views in the emulator
+        run: AXP_APP_NAME=navigation AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/navigation bash scripts/build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2, fixed upstream commit
+        if: always()
+        with:
+          name: android-smoke
+          path: |
+            .build/android/*/smoke.png
+            emulator.log

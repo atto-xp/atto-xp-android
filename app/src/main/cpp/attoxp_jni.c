@@ -1,0 +1,205 @@
+/* JNI bridge between the C runtime and MainActivity. Text crosses as byte[]
+ * because NewStringUTF takes modified UTF-8, which cannot carry emoji. A Java
+ * exception raised by a callback never unwinds through C: it is cleared here and
+ * reported as an adapter failure, which quarantines the app. */
+#include <jni.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+#include "attoxp_app.h"
+#include "attoxp_smoke.h"
+#include "attoxp_wire_v1.h"
+
+#define KOTLIN_FN(name) Java_org_attoxp_android_AttoXPNative_##name
+
+static JavaVM *g_vm;
+static jobject g_host;
+static axp_app *g_app;
+static pthread_t g_ui_thread;
+static axp_smoke g_smoke;
+static jmethodID g_post_drain, g_create, g_set_text, g_remove, g_quarantined, g_press, g_read;
+
+/* post_drain alone can arrive off the UI thread, possibly on a detached one. */
+static JNIEnv *current_env(int *attached) {
+  JNIEnv *env = NULL;
+  *attached = 0;
+  if ((*g_vm)->GetEnv(g_vm, (void **)&env, JNI_VERSION_1_6) == JNI_OK) return env;
+  if ((*g_vm)->AttachCurrentThread(g_vm, &env, NULL) == JNI_OK) {
+    *attached = 1;
+    return env;
+  }
+  return NULL;
+}
+static void release_env(int attached) {
+  if (attached) (*g_vm)->DetachCurrentThread(g_vm);
+}
+static int threw(JNIEnv *env) {
+  if (!(*env)->ExceptionCheck(env)) return 0;
+  (*env)->ExceptionDescribe(env);
+  (*env)->ExceptionClear(env);
+  return 1;
+}
+static jbyteArray to_bytes(JNIEnv *env, const char *text) {
+  const jsize len = (jsize)strlen(text);
+  jbyteArray bytes = (*env)->NewByteArray(env, len);
+  if (bytes) (*env)->SetByteArrayRegion(env, bytes, 0, len, (const jbyte *)text);
+  return bytes;
+}
+
+static int is_ui(void *ctx) { (void)ctx; return pthread_equal(pthread_self(), g_ui_thread); }
+
+static void post_drain(void *ctx, axp_app *app) {
+  (void)ctx; (void)app;
+  int attached;
+  JNIEnv *env = current_env(&attached);
+  if (!env) return;
+  (*env)->CallVoidMethod(env, g_host, g_post_drain);
+  threw(env);
+  release_env(attached);
+}
+
+static axp_ui_result status_from(JNIEnv *env, jint status) {
+  return threw(env) ? AXP_UI_UNSUPPORTED : (axp_ui_result)status;
+}
+
+static axp_ui_result create_node(void *ctx, uint32_t id, uint32_t kind, uint32_t parent,
+                                 const char *text, const axp_ui_handle_v1 *token) {
+  (void)ctx;
+  int attached;
+  JNIEnv *env = current_env(&attached);
+  if (!env) return AXP_UI_UNSUPPORTED;
+  jbyteArray bytes = to_bytes(env, text);
+  if (!bytes) { threw(env); release_env(attached); return AXP_UI_QUOTA; }
+  const axp_ui_handle_v1 none = {0, 0, 0};
+  const axp_ui_handle_v1 *t = token ? token : &none;
+  const jint status = (*env)->CallIntMethod(env, g_host, g_create, (jint)id, (jint)kind, (jint)parent, bytes,
+                                            (jlong)t->nonce_hi, (jlong)t->nonce_lo, (jlong)t->generation);
+  const axp_ui_result result = status_from(env, status);
+  (*env)->DeleteLocalRef(env, bytes);
+  release_env(attached);
+  return result;
+}
+
+static axp_ui_result set_text(void *ctx, uint32_t id, const char *text) {
+  (void)ctx;
+  int attached;
+  JNIEnv *env = current_env(&attached);
+  if (!env) return AXP_UI_UNSUPPORTED;
+  jbyteArray bytes = to_bytes(env, text);
+  if (!bytes) { threw(env); release_env(attached); return AXP_UI_QUOTA; }
+  const jint status = (*env)->CallIntMethod(env, g_host, g_set_text, (jint)id, bytes);
+  const axp_ui_result result = status_from(env, status);
+  (*env)->DeleteLocalRef(env, bytes);
+  release_env(attached);
+  return result;
+}
+
+static axp_ui_result remove_node(void *ctx, uint32_t id) {
+  (void)ctx;
+  int attached;
+  JNIEnv *env = current_env(&attached);
+  if (!env) return AXP_UI_UNSUPPORTED;
+  const jint status = (*env)->CallIntMethod(env, g_host, g_remove, (jint)id);
+  const axp_ui_result result = status_from(env, status);
+  release_env(attached);
+  return result;
+}
+
+static void quarantined(void *ctx, axp_ui_result why) {
+  (void)ctx;
+  int attached;
+  JNIEnv *env = current_env(&attached);
+  if (!env) return;
+  (*env)->CallVoidMethod(env, g_host, g_quarantined, (jint)why);
+  threw(env);
+  release_env(attached);
+}
+
+JNIEXPORT jint JNICALL KOTLIN_FN(start)(JNIEnv *env, jobject self, jobject host) {
+  (void)self;
+  if (g_app) return AXP_UI_BAD_ARGUMENT;
+  (*env)->GetJavaVM(env, &g_vm);
+  g_ui_thread = pthread_self();
+  g_host = (*env)->NewGlobalRef(env, host);
+  jclass cls = (*env)->GetObjectClass(env, host);
+  g_post_drain = (*env)->GetMethodID(env, cls, "postDrain", "()V");
+  g_create = (*env)->GetMethodID(env, cls, "createNode", "(III[BJJJ)I");
+  g_set_text = (*env)->GetMethodID(env, cls, "setText", "(I[B)I");
+  g_remove = (*env)->GetMethodID(env, cls, "removeNode", "(I)I");
+  g_quarantined = (*env)->GetMethodID(env, cls, "quarantined", "(I)V");
+  g_press = (*env)->GetMethodID(env, cls, "smokePress", "(I)Z");
+  g_read = (*env)->GetMethodID(env, cls, "smokeRead", "(I)[B");
+  if (threw(env)) return AXP_UI_UNSUPPORTED;
+  const axp_adapter_v1 adapter = {
+      sizeof adapter, 0, NULL, is_ui, post_drain, create_node, set_text, remove_node, NULL, quarantined,
+  };
+  axp_app *app = NULL;
+  const axp_ui_result created = axp_app_create(axp_guest_linked(), &adapter, &app);
+  if (created != AXP_UI_OK) return created;
+  g_app = app;
+  return axp_app_start(app);
+}
+
+JNIEXPORT jint JNICALL KOTLIN_FN(press)(JNIEnv *env, jobject self, jlong hi, jlong lo, jlong generation) {
+  (void)env; (void)self;
+  if (!g_app) return AXP_UI_CLOSED_SCENE;
+  const axp_ui_handle_v1 token = {(uint64_t)hi, (uint64_t)lo, (uint64_t)generation};
+  return axp_app_press(g_app, token);
+}
+
+JNIEXPORT jint JNICALL KOTLIN_FN(drain)(JNIEnv *env, jobject self) {
+  (void)env; (void)self;
+  return g_app ? axp_app_drain(g_app) : AXP_UI_CLOSED_SCENE;
+}
+
+JNIEXPORT void JNICALL KOTLIN_FN(stop)(JNIEnv *env, jobject self) {
+  (void)self;
+  if (!g_app) return;
+  axp_app_close(g_app);
+  axp_app_destroy(g_app);
+  g_app = NULL;
+  (*env)->DeleteGlobalRef(env, g_host);
+  g_host = NULL;
+}
+
+static int smoke_press(void *ctx, uint32_t node) {
+  JNIEnv *env = ctx;
+  const jboolean ok = (*env)->CallBooleanMethod(env, g_host, g_press, (jint)node);
+  return !threw(env) && ok;
+}
+
+static int smoke_read(void *ctx, uint32_t node, char *out, size_t capacity) {
+  JNIEnv *env = ctx;
+  jbyteArray bytes = (jbyteArray)(*env)->CallObjectMethod(env, g_host, g_read, (jint)node);
+  if (threw(env) || !bytes) return 0;
+  const jsize len = (*env)->GetArrayLength(env, bytes);
+  int ok = 0;
+  if ((size_t)len < capacity) {
+    (*env)->GetByteArrayRegion(env, bytes, 0, len, (jbyte *)out);
+    out[len] = '\0';
+    ok = 1;
+  }
+  (*env)->DeleteLocalRef(env, bytes);
+  return ok;
+}
+
+JNIEXPORT void JNICALL KOTLIN_FN(smokeBegin)(JNIEnv *env, jobject self) {
+  (void)env; (void)self;
+  axp_smoke_begin(&g_smoke, axp_smoke_linked());
+}
+
+JNIEXPORT jint JNICALL KOTLIN_FN(smokeTick)(JNIEnv *env, jobject self) {
+  (void)self;
+  if (!g_app) return AXP_SMOKE_FAIL;
+  const axp_smoke_driver driver = {env, smoke_press, smoke_read};
+  return (jint)axp_smoke_tick(&g_smoke, g_app, &driver);
+}
+
+JNIEXPORT jstring JNICALL KOTLIN_FN(smokeReport)(JNIEnv *env, jobject self, jstring target) {
+  (void)self;
+  const char *name = (*env)->GetStringUTFChars(env, target, NULL);
+  char line[512];
+  axp_smoke_report(&g_smoke, g_app, name ? name : "android", line, sizeof line);
+  if (name) (*env)->ReleaseStringUTFChars(env, target, name);
+  return (*env)->NewStringUTF(env, line);
+}
