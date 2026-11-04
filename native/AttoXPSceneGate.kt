@@ -33,14 +33,19 @@ class AttoXPSceneGate {
         return true
     }
 
-    fun close(scene: Long) {
-        if (!onUiThread()) return
-        // An unknown ID is not an authorized retirement. Do not let an
-        // arbitrary close poison a future valid scene registration.
-        val record = scenes[scene] ?: return
+    /** Native runtime only: require the current actor identity and grant on close.
+     * A different actor may never retire another actor's View scene. */
+    fun close(app: Long, scene: Long, owner: Long, generation: Long,
+              actorCapability: Boolean): AttoXPDecision {
+        if (!onUiThread()) return AttoXPDecision.WRONG_UI_THREAD
+        val record = scenes[scene] ?: return AttoXPDecision.STALE_OR_WRONG_OWNER
+        if (!record.alive || record.app != app || record.owner != owner ||
+            record.generation != generation) return AttoXPDecision.STALE_OR_WRONG_OWNER
+        if (!actorCapability) return AttoXPDecision.PERMISSION_DENIED
         record.alive = false
         retiredSceneIds.add(scene)
         // Native code must cancel outstanding callbacks before releasing View refs.
+        return AttoXPDecision.COMMITTED
     }
 
     fun preflight(
