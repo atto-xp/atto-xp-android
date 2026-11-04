@@ -26,6 +26,29 @@ fun main() {
     worker.start()
     worker.join()
     check(otherThreadResult == AttoXPDecision.WRONG_UI_THREAD)
+
+    var changes=0
+    check(gate.commitTrusted(1,2,3,4,0,5,1,true,true,true) {
+        changes++; true
+    } == AttoXPDecision.COMMITTED)
+    check(changes==1)
+    check(gate.preflight(1,2,3,4,0,5,1,true,true,true)==AttoXPDecision.REVISION)
+    check(gate.commitTrusted(1,2,3,4,1,5,1,false,true,true) {
+        changes++; true
+    } == AttoXPDecision.PERMISSION_DENIED)
+    check(changes==1)
+    check(gate.commitTrusted(1,2,3,4,1,5,1,true,true,true) { false } ==
+          AttoXPDecision.REJECTED_OPERATION)
+    check(gate.preflight(1,2,3,4,1,5,1,true,true,true)==AttoXPDecision.PREFLIGHT_ONLY)
+    check(gate.commitTrusted(1,2,3,4,1,5,1,true,true,true) {
+        gate.commitTrusted(1,2,3,4,1,5,1,true,true,true) { true } ==
+            AttoXPDecision.REENTRANT
+    } == AttoXPDecision.COMMITTED)
+    check(gate.commitTrusted(1,2,3,4,2,5,1,true,true,true) {
+        throw IllegalStateException("native view failed")
+    } == AttoXPDecision.QUARANTINED)
+    check(gate.preflight(1,2,3,4,2,5,1,true,true,true) ==
+          AttoXPDecision.STALE_OR_WRONG_OWNER)
     gate.close(2)
     check(admit() == AttoXPDecision.STALE_OR_WRONG_OWNER)
     check(!gate.register(1,2,3,6))

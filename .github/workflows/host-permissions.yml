@@ -31,5 +31,5 @@ jobs:
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           ANDROID_JAR="$(find "$SDK_ROOT/platforms" -mindepth 2 -maxdepth 2 -name android.jar | sort -V | tail -n 1)"
           test -f "$ANDROID_JAR"
-          kotlinc -cp "$ANDROID_JAR" native/AttoXPSceneGate.kt native/AttoXPCounterView.kt -d .build/attoxp-android-sdk.jar
+          kotlinc -cp "$ANDROID_JAR" native/AttoXPSceneGate.kt native/AttoXPCounterView.kt native/AttoXPCounterSession.kt -d .build/attoxp-android-sdk.jar
           test -s .build/attoxp-android-sdk.jar

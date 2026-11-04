@@ -4,7 +4,8 @@ import android.os.Looper
 
 // Android Views admission scaffold; NO View mutation or JNI ABI implemented.
 enum class AttoXPDecision {
-    PREFLIGHT_ONLY, WRONG_UI_THREAD, STALE_OR_WRONG_OWNER,
+    PREFLIGHT_ONLY, COMMITTED, REENTRANT, REJECTED_OPERATION, QUARANTINED,
+    WRONG_UI_THREAD, STALE_OR_WRONG_OWNER,
     PERMISSION_DENIED, QUOTA, REVISION, UNSUPPORTED_RENDERER
 }
 
@@ -13,11 +14,12 @@ class AttoXPSceneGate {
         val app: Long,
         val owner: Long,
         val generation: Long,
-        val revision: Long,
+        var revision: Long,
         var alive: Boolean
     )
     private val scenes = mutableMapOf<Long, Record>()
     private val retiredSceneIds = mutableSetOf<Long>()
+    private var committing = false
 
     private fun onUiThread(): Boolean =
         Looper.myLooper() == Looper.getMainLooper()
@@ -54,6 +56,35 @@ class AttoXPSceneGate {
             operations <= 0 || operations > 256) return AttoXPDecision.QUOTA
         if (expectedRevision != record.revision) return AttoXPDecision.REVISION
         return AttoXPDecision.PREFLIGHT_ONLY
+    }
+
+    /** Trusted host-only transaction: no guest closures may cross a channel.
+     * Runs synchronously on Android's real main Looper, no suspension.
+     * Poison the scene if a native UI callback throws during mutation. */
+    fun commitTrusted(
+        app: Long, scene: Long, owner: Long, generation: Long,
+        expectedRevision: Long, encodedBytes: Int, operations: Int,
+        osPermission: Boolean, manifestEntitlement: Boolean,
+        actorCapability: Boolean, nativeMutation: () -> Boolean
+    ): AttoXPDecision {
+        val status = preflight(app, scene, owner, generation, expectedRevision,
+            encodedBytes, operations, osPermission, manifestEntitlement, actorCapability)
+        if (status != AttoXPDecision.PREFLIGHT_ONLY) return status
+        if (committing) return AttoXPDecision.REENTRANT
+        val record = scenes[scene] ?: return AttoXPDecision.STALE_OR_WRONG_OWNER
+        if (record.revision == Long.MAX_VALUE) return AttoXPDecision.REVISION
+        committing = true
+        try {
+            if (!nativeMutation()) return AttoXPDecision.REJECTED_OPERATION
+            record.revision += 1
+            return AttoXPDecision.COMMITTED
+        } catch (t: Throwable) {
+            record.alive = false  // Cannot safely roll back partial OS View mutation.
+            retiredSceneIds.add(scene)
+            return AttoXPDecision.QUARANTINED
+        } finally {
+            committing = false
+        }
     }
 
     fun render(_bytes: ByteArray): AttoXPDecision =
