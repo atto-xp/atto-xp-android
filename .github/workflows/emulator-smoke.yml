@@ -1,0 +1,86 @@
+name: AttoXP Android emulator smoke
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2, fixed upstream commit
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify exact source head
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Vendored sources match SHA256SUMS
+        run: cd vendor/attoxp && sha256sum -c SHA256SUMS
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Reclaim unrelated SDK disk before AVD images
+        shell: bash
+        run: |
+          df -h /
+          # The runner's preinstalled .NET, Haskell, and PowerShell SDKs are
+          # unused by this Android/Kotlin/NDK build. Free real filesystem
+          # space rather than pretending the AVD partition flag is sufficient.
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/share/powershell
+          df -h /
+      - name: Install SDK packages
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "AXP_NDK_VERSION=$(basename "$ANDROID_NDK_LATEST_HOME")" >> "$GITHUB_ENV"
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdk" --licenses > /dev/null || true
+          "$sdk" "platforms;android-34" "build-tools;34.0.0" "cmake;3.22.1" platform-tools emulator "system-images;android-34;google_apis;x86_64" > /dev/null
+      - name: Build the counter APK for arm64-v8a and x86_64
+        run: AXP_APP_NAME=counter AXP_ACTION=build bash scripts/build.sh
+      - name: Boot the emulator
+        timeout-minutes: 12
+        run: |
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n axp -k "system-images;android-34;google_apis;x86_64" -d pixel_5 --force
+          # Pixel_5 hardware profile defaults to ~6 GiB userdata and ignores
+          # only changing the runtime -partition-size flag on this emulator.
+          avd_config="$ANDROID_AVD_HOME/axp.avd/config.ini"
+          sed -i '/^disk.dataPartition.size=/d' "$avd_config"
+          printf '%s\n' 'disk.dataPartition.size=512M' >> "$avd_config"
+          grep -F 'disk.dataPartition.size=512M' "$avd_config"
+          # Hosted runners have roughly 7 GiB free after SDK/NDK install.
+          # A 2 GiB userdata allocation caused emulator FATAL (needed 7372 MiB).
+          # Headless smoke fits in 512 MiB; never delete the SDK used by the build.
+          df -h "$ANDROID_AVD_HOME"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd axp -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -partition-size 512 > emulator.log 2>&1 &
+          emulator_pid=$!
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for _ in $(seq 1 60); do
+            kill -0 "$emulator_pid" || { echo "emulator exited:"; cat emulator.log; exit 1; }
+            [ "$("$adb" get-state 2>/dev/null)" = device ] && break
+            sleep 2
+          done
+          for _ in $(seq 1 150); do
+            [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            sleep 4
+          done
+          [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
+      - name: Counter on real Android Views in the emulator
+        run: AXP_APP_NAME=counter AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/counter bash scripts/build.sh
+      - name: Navigation on real Android Views in the emulator
+        run: AXP_APP_NAME=navigation AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/navigation bash scripts/build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2, fixed upstream commit
+        if: always()
+        with:
+          name: android-smoke
+          include-hidden-files: true
+          path: |
+            .build/android/*/smoke.png
+            emulator.log
