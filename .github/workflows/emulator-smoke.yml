@@ -26,6 +26,15 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Reclaim unrelated SDK disk before AVD images
+        shell: bash
+        run: |
+          df -h /
+          # The runner's preinstalled .NET, Haskell, and PowerShell SDKs are
+          # unused by this Android/Kotlin/NDK build. Free real filesystem
+          # space rather than pretending the AVD partition flag is sufficient.
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/share/powershell
+          df -h /
       - name: Install SDK packages
         run: |
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
