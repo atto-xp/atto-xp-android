@@ -33,26 +33,33 @@ class AttoXPSceneGate {
         return true
     }
 
-    // Trusted host teardown only. An unknown scene must not poison a future
-    // legitimate registration by consuming an irreversible tombstone.
-    fun close(scene: Long) {
-        if (!onUiThread()) return
-        val record = scenes[scene] ?: return
+    /** Native runtime only: require the current actor identity and grant on close.
+     * A different actor may never retire another actor's View scene. */
+    fun close(app: Long, scene: Long, owner: Long, generation: Long,
+              actorCapability: Boolean): AttoXPDecision {
+        if (!onUiThread()) return AttoXPDecision.WRONG_UI_THREAD
+        val record = scenes[scene] ?: return AttoXPDecision.STALE_OR_WRONG_OWNER
+        if (!record.alive || record.app != app || record.owner != owner ||
+            record.generation != generation) return AttoXPDecision.STALE_OR_WRONG_OWNER
+        if (!actorCapability) return AttoXPDecision.PERMISSION_DENIED
         record.alive = false
         retiredSceneIds.add(scene)
         // Native code must cancel outstanding callbacks before releasing View refs.
+        return AttoXPDecision.COMMITTED
     }
 
-    // A guest/runtime bridge must call this owner-checked form, never the
-    // unbound host teardown above. Denial has no state-changing side effects.
-    fun closeOwned(app: Long, scene: Long, owner: Long, generation: Long): Boolean {
-        if (!onUiThread()) return false
-        val record = scenes[scene] ?: return false
+    /** Host-only revision-fenced terminal close. Stale intents cannot close a
+     * scene after a separate synchronous UI commit advanced its revision. */
+    fun closeAtRevision(app: Long, scene: Long, owner: Long,
+                        generation: Long, expectedRevision: Long,
+                        actorCapability: Boolean): AttoXPDecision {
+        if (!onUiThread()) return AttoXPDecision.WRONG_UI_THREAD
+        val record = scenes[scene] ?: return AttoXPDecision.STALE_OR_WRONG_OWNER
         if (!record.alive || record.app != app || record.owner != owner ||
-            record.generation != generation) return false
-        record.alive = false
-        retiredSceneIds.add(scene)
-        return true
+            record.generation != generation) return AttoXPDecision.STALE_OR_WRONG_OWNER
+        if (!actorCapability) return AttoXPDecision.PERMISSION_DENIED
+        if (record.revision != expectedRevision) return AttoXPDecision.REVISION
+        return close(app, scene, owner, generation, true)
     }
 
     fun preflight(

@@ -3,29 +3,33 @@ import org.attoxp.android.AttoXPSceneGate
 
 // JVM host policy checks compiled against test-only fake android.os.Looper.
 fun main() {
-    // Unknown-scene closes must not poison future legitimate scene IDs.
-    val closeFence = AttoXPSceneGate()
-    closeFence.close(77)
-    check(closeFence.register(5,77,11,1))
-    // Owner checks must deny cross-app, cross-actor and stale generations,
-    // without changing the native scene's admission state.
-    check(!closeFence.closeOwned(6,77,11,1))
-    check(!closeFence.closeOwned(5,77,12,1))
-    check(!closeFence.closeOwned(5,77,11,2))
-    check(!closeFence.closeOwned(5,78,11,1))
-    var wrongThreadClose = true
-    val badCloser = Thread { wrongThreadClose = closeFence.closeOwned(5,77,11,1) }
-    badCloser.start()
-    badCloser.join()
-    check(!wrongThreadClose)
-    check(closeFence.preflight(5,77,11,1,0,5,1,true,true,true) ==
-          AttoXPDecision.PREFLIGHT_ONLY)
-    check(closeFence.closeOwned(5,77,11,1))
-    check(!closeFence.closeOwned(5,77,11,1))
-    check(!closeFence.register(5,77,11,2))
+    val revisionGate = AttoXPSceneGate()
+    check(revisionGate.closeAtRevision(1,88,3,4,0,true) ==
+          AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(revisionGate.register(1,88,3,4))
+    check(revisionGate.closeAtRevision(1,88,99,4,0,true) ==
+          AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(revisionGate.closeAtRevision(1,88,3,9,0,true) ==
+          AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(revisionGate.closeAtRevision(1,88,3,4,0,false) ==
+          AttoXPDecision.PERMISSION_DENIED)
+    check(revisionGate.closeAtRevision(1,88,3,4,1,true) ==
+          AttoXPDecision.REVISION)
+    check(revisionGate.closeAtRevision(1,88,3,4,0,true) ==
+          AttoXPDecision.COMMITTED)
+    check(revisionGate.closeAtRevision(1,88,3,4,0,true) ==
+          AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(!revisionGate.register(1,88,3,5))
 
     val gate = AttoXPSceneGate()
+    gate.close(1,999,3,4,true)
+    check(gate.register(1, 999, 3, 4)) // unknown close cannot reserve identity
+    gate.close(1,999,3,4,true)
+    check(!gate.register(1, 999, 3, 5))
     check(gate.register(1, 2, 3, 4))
+    check(gate.close(1,2,99,4,true)==AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(gate.close(1,2,3,4,false)==AttoXPDecision.PERMISSION_DENIED)
+    check(gate.preflight(1,2,3,4,0,5,1,true,true,true)==AttoXPDecision.PREFLIGHT_ONLY)
     check(!gate.register(1, 2, 3, 4))
     fun admit(os: Boolean = true, entitlement: Boolean = true,
               actor: Boolean = true, gen: Long = 4L): AttoXPDecision =
@@ -67,13 +71,13 @@ fun main() {
     } == AttoXPDecision.QUARANTINED)
     check(gate.preflight(1,2,3,4,2,5,1,true,true,true) ==
           AttoXPDecision.STALE_OR_WRONG_OWNER)
-    gate.close(2)
+    gate.close(1,2,3,4,true)
     check(admit() == AttoXPDecision.STALE_OR_WRONG_OWNER)
     check(!gate.register(1,2,3,6))
     val race = AttoXPSceneGate()
     check(race.register(9,10,11,12))
     check(race.commitTrusted(9,10,11,12,0,5,1,true,true,true) {
-        race.close(10)
+        race.close(9,10,11,12,true)
         true
     } == AttoXPDecision.QUARANTINED)
     check(race.preflight(9,10,11,12,0,5,1,true,true,true) ==
