@@ -7,6 +7,7 @@ import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -32,11 +33,21 @@ class MainActivity : Activity() {
     private val views = arrayOfNulls<View>(MAX_NODES + 1)
     private lateinit var root: FrameLayout
     private var started = false
+    private var firstFrameDrawn = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         root = FrameLayout(this)
         setContentView(root)
+        root.viewTreeObserver.addOnDrawListener(object : ViewTreeObserver.OnDrawListener {
+            override fun onDraw() {
+                if (firstFrameDrawn) return
+                firstFrameDrawn = true
+                val listener = this
+                // A draw listener may not remove itself during the draw pass.
+                handler.post { root.viewTreeObserver.removeOnDrawListener(listener) }
+            }
+        })
         val status = AttoXPNative.start(this)
         started = status == UI_OK
         val smoke = intent.getBooleanExtra("axp_smoke", false)
@@ -63,7 +74,7 @@ class MainActivity : Activity() {
         }
         Log.i(TAG, AttoXPNative.smokeReport("android"))
         // Leaves the final screen up long enough for `adb exec-out screencap`.
-        handler.postDelayed({ exitProcess(if (status == SMOKE_PASS) 0 else 1) }, 3000)
+        handler.postDelayed({ exitProcess(if (status == SMOKE_PASS) 0 else 1) }, 8000)
     }
 
     /* ---- Called from attoxp_jni.c ---- */
@@ -132,14 +143,19 @@ class MainActivity : Activity() {
     }
 
     @Suppress("unused")
+    fun smokeReady(): Boolean = firstFrameDrawn && root.isShown
+
+    @Suppress("unused")
     fun smokePress(id: Int): Boolean {
         val button = views.getOrNull(id) as? Button ?: return false
+        if (!button.isShown) return false
         return button.performClick()
     }
 
     @Suppress("unused")
     fun smokeRead(id: Int): ByteArray? {
         val view = views.getOrNull(id) as? TextView ?: return null
+        if (!view.isShown) return null
         return view.text.toString().toByteArray(Charsets.UTF_8)
     }
 }

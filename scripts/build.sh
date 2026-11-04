@@ -46,6 +46,7 @@ case "$action" in
       [ -n "$line" ] && break
       sleep 0.2
     done
+    sleep 3 # the app holds its final screen for this capture
     "$adb" exec-out screencap -p > "$out/smoke.png" || true
     if [ -z "$line" ]; then
       echo "no smoke result; logcat tail:" >&2
