@@ -1,0 +1,41 @@
+name: AttoXP Android host permission reference
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  android-host-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify exact source head
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Run lifecycle permission host reference, NOT Kotlin/JNI/device
+        run: node --test tests/*.test.mjs
+      - name: Compile and execute Kotlin gate with test-only fake Looper
+        shell: bash
+        run: |
+          mkdir -p .build
+          kotlinc native/AttoXPSceneGate.kt tests/android/os/Looper.kt tests/AttoXPSceneGateHostTest.kt -include-runtime -d .build/attoxp-android-host.jar
+          java -jar .build/attoxp-android-host.jar
+      - name: Compile real Android Views counter against Android SDK
+        shell: bash
+        run: |
+          mkdir -p .build
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          ANDROID_JAR="$(find "$SDK_ROOT/platforms" -mindepth 2 -maxdepth 2 -name android.jar | sort -V | tail -n 1)"
+          test -f "$ANDROID_JAR"
+          kotlinc -cp "$ANDROID_JAR" native/AttoXPSceneGate.kt native/AttoXPCounterView.kt native/AttoXPCounterSession.kt -d .build/attoxp-android-sdk.jar
+          test -s .build/attoxp-android-sdk.jar
+      - name: Compile and execute actual Kotlin counter session with fake View host
+        shell: bash
+        run: |
+          mkdir -p .build
+          kotlinc native/AttoXPSceneGate.kt native/AttoXPCounterSession.kt tests/android/os/Looper.kt tests/AttoXPCounterSessionTest.kt -include-runtime -d .build/attoxp-session-host.jar
+          java -jar .build/attoxp-session-host.jar

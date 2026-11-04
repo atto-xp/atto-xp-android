@@ -1,0 +1,16 @@
+// AttoLang reference for a single synchronous, bounded UI-commit turn.
+define module android_session_policy as
+  pub fnc can_commit(bool on_main_looper, bool scene_active,
+                     bool ownership_valid, bool capability_current,
+                     bool reentrant, int expected, int observed): bool {
+    return on_main_looper && scene_active && ownership_valid &&
+      capability_current && !reentrant && expected >= 0 &&
+      expected == observed;
+  }
+  pub fnc self_check(): bool {
+    return can_commit(true,true,true,true,false,1,1) &&
+      !can_commit(false,true,true,true,false,1,1) &&
+      !can_commit(true,true,true,true,true,1,1) &&
+      !can_commit(true,true,true,true,false,1,2);
+  }
+end

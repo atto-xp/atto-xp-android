@@ -1,0 +1,26 @@
+// Android Activity/View identity admission reference (NOT actual JNI bridge).
+define module android_lifecycle as
+  // 0 = uncreated, 1 = resumed, 2 = paused, 3 = destroyed.
+  pub fnc can_resume(int prior): bool {
+    return prior == 0 || prior == 2;
+  }
+  pub fnc can_apply_view(int lifecycle, bool on_main_looper,
+                         bool correct_actor, bool current_generation,
+                         bool permission_current): bool {
+    return lifecycle == 1 && on_main_looper && correct_actor &&
+      current_generation && permission_current;
+  }
+  pub fnc can_release_jni_ref(bool global_ref, bool local_frame_open,
+                              bool owner_still_valid): bool {
+    return owner_still_valid && (global_ref || local_frame_open);
+  }
+  pub fnc self_check(): bool {
+    return can_resume(0) && can_resume(2) &&
+      !can_resume(3) &&
+      can_apply_view(1,true,true,true,true) &&
+      !can_apply_view(2,true,true,true,true) &&
+      !can_apply_view(1,true,true,false,true) &&
+      can_release_jni_ref(false,true,true) &&
+      !can_release_jni_ref(false,false,true);
+  }
+end
