@@ -17,7 +17,7 @@ static jobject g_host;
 static axp_app *g_app;
 static pthread_t g_ui_thread;
 static axp_smoke g_smoke;
-static jmethodID g_post_drain, g_create, g_set_text, g_remove, g_quarantined, g_press, g_read;
+static jmethodID g_post_drain, g_create, g_set_text, g_remove, g_quarantined, g_press, g_read, g_ready;
 
 /* post_drain alone can arrive off the UI thread, possibly on a detached one. */
 static JNIEnv *current_env(int *attached) {
@@ -129,6 +129,7 @@ JNIEXPORT jint JNICALL KOTLIN_FN(start)(JNIEnv *env, jobject self, jobject host)
   g_quarantined = (*env)->GetMethodID(env, cls, "quarantined", "(I)V");
   g_press = (*env)->GetMethodID(env, cls, "smokePress", "(I)Z");
   g_read = (*env)->GetMethodID(env, cls, "smokeRead", "(I)[B");
+  g_ready = (*env)->GetMethodID(env, cls, "smokeReady", "()Z");
   if (threw(env)) return AXP_UI_UNSUPPORTED;
   const axp_adapter_v1 adapter = {
       sizeof adapter, 0, NULL, is_ui, post_drain, create_node, set_text, remove_node, NULL, quarantined,
@@ -183,6 +184,12 @@ static int smoke_read(void *ctx, uint32_t node, char *out, size_t capacity) {
   return ok;
 }
 
+static int smoke_ready(void *ctx) {
+  JNIEnv *env = ctx;
+  const jboolean ok = (*env)->CallBooleanMethod(env, g_host, g_ready);
+  return !threw(env) && ok;
+}
+
 JNIEXPORT void JNICALL KOTLIN_FN(smokeBegin)(JNIEnv *env, jobject self) {
   (void)env; (void)self;
   axp_smoke_begin(&g_smoke, axp_smoke_linked());
@@ -191,7 +198,7 @@ JNIEXPORT void JNICALL KOTLIN_FN(smokeBegin)(JNIEnv *env, jobject self) {
 JNIEXPORT jint JNICALL KOTLIN_FN(smokeTick)(JNIEnv *env, jobject self) {
   (void)self;
   if (!g_app) return AXP_SMOKE_FAIL;
-  const axp_smoke_driver driver = {env, smoke_press, smoke_read};
+  const axp_smoke_driver driver = {env, smoke_press, smoke_read, smoke_ready};
   return (jint)axp_smoke_tick(&g_smoke, g_app, &driver);
 }
 
