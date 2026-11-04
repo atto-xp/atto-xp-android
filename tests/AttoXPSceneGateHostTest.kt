@@ -3,6 +3,24 @@ import org.attoxp.android.AttoXPSceneGate
 
 // JVM host policy checks compiled against test-only fake android.os.Looper.
 fun main() {
+    val revisionGate = AttoXPSceneGate()
+    check(revisionGate.closeAtRevision(1,88,3,4,0,true) ==
+          AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(revisionGate.register(1,88,3,4))
+    check(revisionGate.closeAtRevision(1,88,99,4,0,true) ==
+          AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(revisionGate.closeAtRevision(1,88,3,9,0,true) ==
+          AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(revisionGate.closeAtRevision(1,88,3,4,0,false) ==
+          AttoXPDecision.PERMISSION_DENIED)
+    check(revisionGate.closeAtRevision(1,88,3,4,1,true) ==
+          AttoXPDecision.REVISION)
+    check(revisionGate.closeAtRevision(1,88,3,4,0,true) ==
+          AttoXPDecision.COMMITTED)
+    check(revisionGate.closeAtRevision(1,88,3,4,0,true) ==
+          AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(!revisionGate.register(1,88,3,5))
+
     val gate = AttoXPSceneGate()
     gate.close(1,999,3,4,true)
     check(gate.register(1, 999, 3, 4)) // unknown close cannot reserve identity

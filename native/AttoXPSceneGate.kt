@@ -48,6 +48,20 @@ class AttoXPSceneGate {
         return AttoXPDecision.COMMITTED
     }
 
+    /** Host-only revision-fenced terminal close. Stale intents cannot close a
+     * scene after a separate synchronous UI commit advanced its revision. */
+    fun closeAtRevision(app: Long, scene: Long, owner: Long,
+                        generation: Long, expectedRevision: Long,
+                        actorCapability: Boolean): AttoXPDecision {
+        if (!onUiThread()) return AttoXPDecision.WRONG_UI_THREAD
+        val record = scenes[scene] ?: return AttoXPDecision.STALE_OR_WRONG_OWNER
+        if (!record.alive || record.app != app || record.owner != owner ||
+            record.generation != generation) return AttoXPDecision.STALE_OR_WRONG_OWNER
+        if (!actorCapability) return AttoXPDecision.PERMISSION_DENIED
+        if (record.revision != expectedRevision) return AttoXPDecision.REVISION
+        return close(app, scene, owner, generation, true)
+    }
+
     fun preflight(
         app: Long, scene: Long, owner: Long, generation: Long,
         expectedRevision: Long, encodedBytes: Int, operations: Int,
