@@ -33,3 +33,9 @@ jobs:
           test -f "$ANDROID_JAR"
           kotlinc -cp "$ANDROID_JAR" native/AttoXPSceneGate.kt native/AttoXPCounterView.kt native/AttoXPCounterSession.kt -d .build/attoxp-android-sdk.jar
           test -s .build/attoxp-android-sdk.jar
+      - name: Compile and execute actual Kotlin counter session with fake View host
+        shell: bash
+        run: |
+          mkdir -p .build
+          kotlinc native/AttoXPSceneGate.kt native/AttoXPCounterSession.kt tests/android/os/Looper.kt tests/AttoXPCounterSessionTest.kt -include-runtime -d .build/attoxp-session-host.jar
+          java -jar .build/attoxp-session-host.jar
