@@ -35,7 +35,10 @@ class AttoXPSceneGate {
 
     fun close(scene: Long) {
         if (!onUiThread()) return
-        scenes[scene]?.alive = false
+        // An unknown ID is not an authorized retirement. Do not let an
+        // arbitrary close poison a future valid scene registration.
+        val record = scenes[scene] ?: return
+        record.alive = false
         retiredSceneIds.add(scene)
         // Native code must cancel outstanding callbacks before releasing View refs.
     }

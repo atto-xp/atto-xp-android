@@ -4,6 +4,10 @@ import org.attoxp.android.AttoXPSceneGate
 // JVM host policy checks compiled against test-only fake android.os.Looper.
 fun main() {
     val gate = AttoXPSceneGate()
+    gate.close(999)
+    check(gate.register(1, 999, 3, 4)) // unknown close cannot reserve identity
+    gate.close(999)
+    check(!gate.register(1, 999, 3, 5))
     check(gate.register(1, 2, 3, 4))
     check(!gate.register(1, 2, 3, 4))
     fun admit(os: Boolean = true, entitlement: Boolean = true,
