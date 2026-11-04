@@ -37,9 +37,6 @@ fun main() {
         changes++; true
     } == AttoXPDecision.PERMISSION_DENIED)
     check(changes==1)
-    check(gate.commitTrusted(1,2,3,4,1,5,1,true,true,true) { false } ==
-          AttoXPDecision.REJECTED_OPERATION)
-    check(gate.preflight(1,2,3,4,1,5,1,true,true,true)==AttoXPDecision.PREFLIGHT_ONLY)
     check(gate.commitTrusted(1,2,3,4,1,5,1,true,true,true) {
         gate.commitTrusted(1,2,3,4,1,5,1,true,true,true) { true } ==
             AttoXPDecision.REENTRANT
@@ -61,5 +58,16 @@ fun main() {
     check(race.preflight(9,10,11,12,0,5,1,true,true,true) ==
           AttoXPDecision.STALE_OR_WRONG_OWNER)
     check(!race.register(9,10,11,13))
+    val ambiguous = AttoXPSceneGate()
+    check(ambiguous.register(1,50,3,4))
+    var partialChanges=0
+    check(ambiguous.commitTrusted(1,50,3,4,0,5,1,true,true,true) {
+        partialChanges++
+        false // partial native UI changes before returning failure
+    } == AttoXPDecision.QUARANTINED)
+    check(partialChanges==1)
+    check(ambiguous.preflight(1,50,3,4,0,5,1,true,true,true) ==
+          AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(!ambiguous.register(1,50,3,5))
     println("Kotlin Android gate JVM/fake-Looper HOST tests: PASS (NOT SDK/emulator)")
 }

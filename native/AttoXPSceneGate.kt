@@ -75,7 +75,13 @@ class AttoXPSceneGate {
         if (record.revision == Long.MAX_VALUE) return AttoXPDecision.REVISION
         committing = true
         try {
-            if (!nativeMutation()) return AttoXPDecision.REJECTED_OPERATION
+            if (!nativeMutation()) {
+                // A false result does not prove the View was unchanged.
+                // Quarantine even when native code reports failure normally.
+                record.alive = false
+                retiredSceneIds.add(scene)
+                return AttoXPDecision.QUARANTINED
+            }
             // Synchronous native code may close/revoke this scene reentrantly.
             // Never commit or report success against a retired scene.
             if (!record.alive || retiredSceneIds.contains(scene)) {
