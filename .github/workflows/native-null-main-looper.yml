@@ -1,0 +1,64 @@
+name: AttoXP Kotlin null-main-Looper authority
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  null-looper-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned upstream commit
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify source identity and compiler/runtime tools
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          printf 'head=%s\ntree=%s\nrun=%s\nattempt=%s\n' \
+            "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          kotlinc -version
+          java -version
+          sha256sum "$(command -v java)"
+      - name: Compile real Kotlin gate with adversarial null Looper host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .build
+          kotlinc native/AttoXPSceneGate.kt \
+            tests/formal-null-looper/android/os/Looper.kt \
+            tests/formal-null-looper/NullMainLooperGateTest.kt \
+            -include-runtime -d .build/null-main-looper.jar
+          java -jar .build/null-main-looper.jar | tee .build/null-main-looper.log
+          grep -Fx 'ATTOXP_KOTLIN_NULL_LOOPER_FENCE_PASS' .build/null-main-looper.log
+      - name: Mutate real Kotlin source to compare nullable Loopers, require counterexample
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .build/mutated
+          python3 - <<'PY'
+          from pathlib import Path
+          original=Path('native/AttoXPSceneGate.kt').read_text()
+          start='''        val main = Looper.getMainLooper() ?: return false
+        return Looper.myLooper() === main'''
+          assert original.count(start)==1, 'source guard drift'
+          Path('.build/mutated/AttoXPSceneGate.kt').write_text(
+              original.replace(start, '        return Looper.myLooper() == Looper.getMainLooper()'))
+          PY
+          kotlinc .build/mutated/AttoXPSceneGate.kt \
+            tests/formal-null-looper/android/os/Looper.kt \
+            tests/formal-null-looper/NullMainLooperGateTest.kt \
+            -include-runtime -d .build/mutated-null-looper.jar
+          set +e
+          output="$(java -jar .build/mutated-null-looper.jar 2>&1)"
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          test "$status" -eq 93
+          grep -Fx 'ATTOXP_NULL_MAIN_LOOPER_ADMISSION' <<<"$output"
+          echo 'ATTOXP_REAL_KOTLIN_NULL_LOOPER_MUTANT_DETECTED=PASS'
