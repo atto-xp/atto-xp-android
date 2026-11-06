@@ -18,6 +18,8 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - name: Run lifecycle permission host reference, NOT Kotlin/JNI/device
         run: node --test tests/*.test.mjs
+      - name: Exhaustively check Android permission model and kill source mutations
+        run: node formal/permission_state_model_check.mjs
       - name: Compile and execute Kotlin gate with test-only fake Looper
         shell: bash
         run: |
