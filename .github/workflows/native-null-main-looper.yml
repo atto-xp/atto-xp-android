@@ -44,8 +44,8 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           original=Path('native/AttoXPSceneGate.kt').read_text()
-          start='''        val main = Looper.getMainLooper() ?: return false
-        return Looper.myLooper() === main'''
+          start=('        val main = Looper.getMainLooper() ?: return false' + chr(10) +
+                 '        return Looper.myLooper() === main')
           assert original.count(start)==1, 'source guard drift'
           Path('.build/mutated/AttoXPSceneGate.kt').write_text(
               original.replace(start, '        return Looper.myLooper() == Looper.getMainLooper()'))
