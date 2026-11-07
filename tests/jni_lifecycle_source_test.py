@@ -34,6 +34,23 @@ def check_source(jni, kotlin):
     for part in required_kotlin:
         if part not in kotlin:
             raise ValueError("Android deferred callback fence absent: " + part)
+    # Branch-specific guard: generic occurrence checks can be fooled by a
+    # drop_host() elsewhere while the actual failed-create branch leaks refs.
+    failure_blocks = {
+        "app-create cleanup": """  if (created != AXP_UI_OK) {
+    drop_host(env);
+    return created;
+  }""",
+        "guest-init cleanup": """    axp_app_close(app);
+    axp_app_destroy(app);
+    g_app = NULL;
+    drop_host(env);
+  }
+  return started;""",
+    }
+    for name, block in failure_blocks.items():
+        if block not in jni:
+            raise ValueError("JNI failure-path cleanup absent: " + name)
     if "(*env)->CallVoidMethod(env, g_host, g_post_drain);" in jni:
         raise ValueError("unsafe global host reference use")
     return True
@@ -70,8 +87,24 @@ class Tests(unittest.TestCase):
         # Verify the exact lifecycle block, not just a floating string from
         # an unrelated success or error path.
         self.assertNotIn(section, modified)
-        self.assertIn(section, original)
+        with self.assertRaisesRegex(ValueError, "app-create cleanup"):
+            check_source(modified, KOTLIN.read_text())
         print("ATTOXP_JNI_FAILED_CREATE_REF_CLEANUP_MUTANT_CAUGHT")
+
+    def test_source_mutation_removing_failed_init_app_cleanup(self):
+        original = JNI.read_text()
+        needle = """    axp_app_close(app);
+    axp_app_destroy(app);
+    g_app = NULL;
+    drop_host(env);
+  }
+  return started;"""
+        self.assertEqual(original.count(needle), 1)
+        bad = original.replace(needle,
+            "    g_app = NULL;\n  }\n  return started;")
+        with self.assertRaisesRegex(ValueError, "guest-init cleanup"):
+            check_source(bad, KOTLIN.read_text())
+        print("ATTOXP_JNI_FAILED_INIT_CLEANUP_MUTANT_CAUGHT")
 
     def test_source_mutation_removing_pending_handler_cancellation(self):
         original = KOTLIN.read_text()
