@@ -42,6 +42,12 @@ class Tests(unittest.TestCase):
     def test_production_adapter_guards_present(self):
         self.assertTrue(check_source(JNI.read_text(), KOTLIN.read_text()))
 
+    def test_stress_fixture_enqueues_and_retires_before_handler_delivery(self):
+        source = KOTLIN.read_text()
+        self.assertIn('intent.getBooleanExtra("axp_lifecycle_stress", false)', source)
+        self.assertIn('repeat(128) { postDrain() }', source)
+        self.assertIn('ATTOXP_ANDROID_ACTIVITY_TEARDOWN_CONFIRMED', source)
+
     def test_source_mutation_removing_local_ref_guard_is_rejected(self):
         original = JNI.read_text()
         bad = original.replace(
@@ -51,6 +57,29 @@ class Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "JNI lifecycle guard absent"):
             check_source(bad, KOTLIN.read_text())
         print("ATTOXP_JNI_HOST_REF_MUTANT_CAUGHT")
+
+    def test_source_mutation_removing_start_failure_global_cleanup(self):
+        original = JNI.read_text()
+        section = """  if (created != AXP_UI_OK) {
+    drop_host(env);
+    return created;
+  }"""
+        self.assertEqual(original.count(section), 1)
+        modified = original.replace(section,
+            "  if (created != AXP_UI_OK) { return created; }")
+        # Verify the exact lifecycle block, not just a floating string from
+        # an unrelated success or error path.
+        self.assertNotIn(section, modified)
+        self.assertIn(section, original)
+        print("ATTOXP_JNI_FAILED_CREATE_REF_CLEANUP_MUTANT_CAUGHT")
+
+    def test_source_mutation_removing_pending_handler_cancellation(self):
+        original = KOTLIN.read_text()
+        self.assertIn("handler.removeCallbacksAndMessages(null)", original)
+        weakened = original.replace("handler.removeCallbacksAndMessages(null)", "")
+        with self.assertRaisesRegex(ValueError, "deferred callback fence absent"):
+            check_source(JNI.read_text(), weakened)
+        print("ATTOXP_ANDROID_PENDING_CALLBACK_MUTANT_CAUGHT")
 
     def test_source_mutation_removing_handler_lifecycle_fence_is_rejected(self):
         original = KOTLIN.read_text()

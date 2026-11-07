@@ -54,6 +54,15 @@ class MainActivity : Activity() {
         if (!started) {
             Log.e(TAG, "AXP_SMOKE FAIL start status=$status")
             if (smoke) exitProcess(1)
+        } else if (intent.getBooleanExtra("axp_lifecycle_stress", false)) {
+            // Emulator-only adversarial scenario: enqueue drain callbacks,
+            // retire the JNI app before they execute, then finish the Activity.
+            handler.post {
+                repeat(128) { postDrain() }
+                AttoXPNative.stop()
+                started = false
+                finish()
+            }
         } else if (smoke) {
             AttoXPNative.smokeBegin()
             handler.post(::smokeTick)
@@ -66,6 +75,9 @@ class MainActivity : Activity() {
         started = false
         handler.removeCallbacksAndMessages(null)
         if (hadSession) AttoXPNative.stop()
+        if (intent.getBooleanExtra("axp_lifecycle_stress", false)) {
+            Log.i(TAG, "ATTOXP_ANDROID_ACTIVITY_TEARDOWN_CONFIRMED")
+        }
         super.onDestroy()
     }
 
