@@ -61,12 +61,16 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (started) AttoXPNative.stop()
+        // The UI turn is terminal before any pending Handler tasks can run.
+        val hadSession = started
         started = false
+        handler.removeCallbacksAndMessages(null)
+        if (hadSession) AttoXPNative.stop()
         super.onDestroy()
     }
 
     private fun smokeTick() {
+        if (!started) return
         val status = AttoXPNative.smokeTick()
         if (status == SMOKE_RUNNING) {
             handler.postDelayed(::smokeTick, 20)
@@ -81,7 +85,11 @@ class MainActivity : Activity() {
 
     @Suppress("unused")
     fun postDrain() {
-        handler.post { AttoXPNative.drain() }
+        handler.post {
+            // The global JNI pointer may be destroyed by a preceding
+            // onDestroy event; never touch it after scene teardown.
+            if (started) AttoXPNative.drain()
+        }
     }
 
     @Suppress("unused")

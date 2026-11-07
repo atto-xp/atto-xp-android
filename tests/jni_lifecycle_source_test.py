@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Static lifecycle guard admission only; native JNI proof requires SDK/emulator."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+JNI = ROOT / "app/src/main/cpp/attoxp_jni.c"
+KOTLIN = ROOT / "app/src/main/java/org/attoxp/android/MainActivity.kt"
+
+def check_source(jni, kotlin):
+    required_jni = (
+        "pthread_mutex_t g_host_ref_mu",
+        "jobject host = g_host ? (*env)->NewLocalRef(env, g_host) : NULL;",
+        "pthread_mutex_lock(&g_host_ref_mu);",
+        "pthread_mutex_unlock(&g_host_ref_mu);",
+        "(*env)->DeleteLocalRef(env, host);",
+        "static void drop_host(JNIEnv *env)",
+        "if (created != AXP_UI_OK) {",
+        "if (started != AXP_UI_OK) {",
+        "drop_host(env);",
+        "g_app = NULL;",
+    )
+    required_kotlin = (
+        "val hadSession = started",
+        "started = false",
+        "handler.removeCallbacksAndMessages(null)",
+        "if (hadSession) AttoXPNative.stop()",
+        "if (started) AttoXPNative.drain()",
+        "if (!started) return",
+    )
+    for part in required_jni:
+        if part not in jni:
+            raise ValueError("JNI lifecycle guard absent: " + part)
+    for part in required_kotlin:
+        if part not in kotlin:
+            raise ValueError("Android deferred callback fence absent: " + part)
+    if "(*env)->CallVoidMethod(env, g_host, g_post_drain);" in jni:
+        raise ValueError("unsafe global host reference use")
+    return True
+
+class Tests(unittest.TestCase):
+    def test_production_adapter_guards_present(self):
+        self.assertTrue(check_source(JNI.read_text(), KOTLIN.read_text()))
+
+    def test_source_mutation_removing_local_ref_guard_is_rejected(self):
+        original = JNI.read_text()
+        bad = original.replace(
+            "jobject host = g_host ? (*env)->NewLocalRef(env, g_host) : NULL;",
+            "jobject host = g_host;")
+        self.assertNotEqual(bad, original)
+        with self.assertRaisesRegex(ValueError, "JNI lifecycle guard absent"):
+            check_source(bad, KOTLIN.read_text())
+        print("ATTOXP_JNI_HOST_REF_MUTANT_CAUGHT")
+
+    def test_source_mutation_removing_handler_lifecycle_fence_is_rejected(self):
+        original = KOTLIN.read_text()
+        bad = original.replace("if (started) AttoXPNative.drain()",
+                               "AttoXPNative.drain()")
+        self.assertNotEqual(bad, original)
+        with self.assertRaisesRegex(ValueError, "deferred callback fence absent"):
+            check_source(JNI.read_text(), bad)
+        print("ATTOXP_ANDROID_DRAIN_AFTER_DESTROY_MUTANT_CAUGHT")
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
