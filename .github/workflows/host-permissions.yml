@@ -34,6 +34,14 @@ jobs:
             -include-runtime -d .build/attoxp-node-host.jar
           java -jar .build/attoxp-node-host.jar | tee .build/node-admission-host.log
           grep -Fx 'ATTOXP_ANDROID_NODE_ADMISSION_HOST_PASS cases=35378' .build/node-admission-host.log
+      - name: Reject mutated production node bounds and premature publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/android_node_adapter_source_test.py 2>&1 | tee .build/node-adapter-source.log
+          grep -Fx 'ATTOXP_ANDROID_NODE_CREATE_GUARD_MUTANT_CAUGHT' .build/node-adapter-source.log
+          grep -Fx 'ATTOXP_ANDROID_NODE_PARTIAL_PUBLICATION_MUTANT_CAUGHT' .build/node-adapter-source.log
+          grep -Fx 'ATTOXP_ANDROID_NODE_INDEX_GUARD_MUTANT_CAUGHT' .build/node-adapter-source.log
       - name: Compile real Android Views counter against Android SDK
         shell: bash
         run: |
