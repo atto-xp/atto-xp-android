@@ -24,6 +24,16 @@ jobs:
           mkdir -p .build
           kotlinc native/AttoXPSceneGate.kt tests/android/os/Looper.kt tests/AttoXPSceneGateHostTest.kt -include-runtime -d .build/attoxp-android-host.jar
           java -jar .build/attoxp-android-host.jar
+      - name: Compile and run exhaustive JNI node-ID admission against real Kotlin
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .build
+          kotlinc app/src/main/java/org/attoxp/android/AttoXPNodeAdmission.kt \
+            tests/AttoXPNodeAdmissionHostTest.kt \
+            -include-runtime -d .build/attoxp-node-host.jar
+          java -jar .build/attoxp-node-host.jar | tee .build/node-admission-host.log
+          grep -Fx 'ATTOXP_ANDROID_NODE_ADMISSION_HOST_PASS cases=35378' .build/node-admission-host.log
       - name: Compile real Android Views counter against Android SDK
         shell: bash
         run: |
