@@ -61,8 +61,9 @@ class EmulatorLifecycleWorkflowTests(unittest.TestCase):
                 'echo "no cold start"', 1)),
             ("cold-start-after-launch", self.source.replace(
                 '"$adb" shell am force-stop org.attoxp.android.app\n'
-                '            "$adb" shell am start -W',
-                '"$adb" shell am start -W', 1)),
+                '            "$adb" shell am start -W -n "$pkg" --ez axp_lifecycle_stress true >/dev/null',
+                '"$adb" shell am start -W -n "$pkg" --ez axp_lifecycle_stress true >/dev/null\n'
+                '            "$adb" shell am force-stop org.attoxp.android.app', 1)),
             ("two-runs-not-twelve", self.source.replace(
                 "for i in $(seq 1 12); do", "for i in $(seq 1 2); do", 1)),
             ("missing-destroy-witness", self.source.replace(
