@@ -52,6 +52,10 @@ fun main() {
     worker.join()
     check(otherThreadResult == AttoXPDecision.WRONG_UI_THREAD)
 
+    check(gate.admitEvent(1,2,3,4,0,true) == AttoXPDecision.PREFLIGHT_ONLY)
+    check(gate.admitEvent(1,2,99,4,0,true) == AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(gate.admitEvent(1,2,3,4,0,false) == AttoXPDecision.PERMISSION_DENIED)
+    check(gate.admitEvent(1,2,3,4,1,true) == AttoXPDecision.REVISION)
     var changes=0
     check(gate.commitTrusted(1,2,3,4,0,5,1,true,true,true) {
         changes++; true
