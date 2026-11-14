@@ -122,6 +122,20 @@ class AttoXPSceneGate {
         }
     }
 
+    /** Host-only check before delivering an already queued button/action event.
+     * A queued event never carries a native View reference or authority. */
+    fun admitEvent(app: Long, scene: Long, owner: Long, generation: Long,
+                   expectedRevision: Long, actorCapability: Boolean): AttoXPDecision {
+        if (!onUiThread()) return AttoXPDecision.WRONG_UI_THREAD
+        val record = scenes[scene] ?: return AttoXPDecision.STALE_OR_WRONG_OWNER
+        if (!record.alive || record.app != app || record.owner != owner ||
+            record.generation != generation) return AttoXPDecision.STALE_OR_WRONG_OWNER
+        if (!actorCapability) return AttoXPDecision.PERMISSION_DENIED
+        if (committing) return AttoXPDecision.REENTRANT
+        if (record.revision != expectedRevision) return AttoXPDecision.REVISION
+        return AttoXPDecision.PREFLIGHT_ONLY
+    }
+
     fun render(_bytes: ByteArray): AttoXPDecision =
         AttoXPDecision.UNSUPPORTED_RENDERER
 }
