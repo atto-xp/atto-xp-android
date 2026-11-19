@@ -39,3 +39,9 @@ jobs:
           mkdir -p .build
           kotlinc native/AttoXPSceneGate.kt native/AttoXPCounterSession.kt tests/android/os/Looper.kt tests/AttoXPCounterSessionTest.kt -include-runtime -d .build/attoxp-session-host.jar
           java -jar .build/attoxp-session-host.jar
+      - name: Compile and execute scalar actor-intent admission policy with fake Looper
+        shell: bash
+        run: |
+          mkdir -p .build
+          kotlinc native/AttoXPSceneGate.kt native/AttoXPUIIntentIngress.kt tests/android/os/Looper.kt tests/AttoXPUIIntentIngressHostTest.kt -include-runtime -d .build/attoxp-intent-host.jar
+          java -jar .build/attoxp-intent-host.jar
