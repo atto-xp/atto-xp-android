@@ -21,6 +21,23 @@ fun main() {
     check(prematureMutation == 0)
     Looper.activateMainOnThisThread()
     check(gate.register(1, 5, 3, 8))
+    // Each fresh grant is independently necessary. Denied intents must
+    // neither invoke the host mutation nor consume the scene revision.
+    var deniedMutations = 0
+    for (mask in 0..6) {
+        val fresh = AttoXPFreshAccess(mask and 4 != 0, mask and 2 != 0, mask and 1 != 0)
+        check(ingress.commit(i, { fresh }) { deniedMutations++; true } ==
+              AttoXPDecision.PERMISSION_DENIED)
+    }
+    check(deniedMutations == 0)
+    // Quota failures also leave the original revision available.
+    val validAccess = { AttoXPFreshAccess(true, true, true) }
+    for (invalid in listOf(i.copy(encodedBytes=0), i.copy(encodedBytes=65537),
+                           i.copy(operations=0), i.copy(operations=257))) {
+        check(ingress.commit(invalid, validAccess) { deniedMutations++; true } ==
+              AttoXPDecision.QUOTA)
+    }
+    check(deniedMutations == 0)
     var permitted = false
     var calls = 0
     val access = { AttoXPFreshAccess(permitted, true, true) }
