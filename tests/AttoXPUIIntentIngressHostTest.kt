@@ -1,3 +1,4 @@
+import android.os.Looper
 import org.attoxp.android.AttoXPDecision
 import org.attoxp.android.AttoXPSceneGate
 import org.attoxp.android.AttoXPUIIntent
@@ -8,8 +9,18 @@ import org.attoxp.android.AttoXPFreshAccess
 fun main() {
     val gate = AttoXPSceneGate()
     val ingress = AttoXPUIIntentIngress(gate)
-    check(gate.register(1, 5, 3, 8))
     val i = AttoXPUIIntent(1, 5, 3, 8, 0, 20, 1)
+    Looper.clearMain()
+    var prematureAccess = 0
+    var prematureMutation = 0
+    check(ingress.commit(i, {
+        prematureAccess++
+        AttoXPFreshAccess(true, true, true)
+    }) { prematureMutation++; true } == AttoXPDecision.WRONG_UI_THREAD)
+    check(prematureAccess == 0) { "access provider called before main Looper initialization" }
+    check(prematureMutation == 0)
+    Looper.activateMainOnThisThread()
+    check(gate.register(1, 5, 3, 8))
     var permitted = false
     var calls = 0
     val access = { AttoXPFreshAccess(permitted, true, true) }
@@ -42,5 +53,6 @@ fun main() {
     worker.join()
     check(wrongThread == AttoXPDecision.WRONG_UI_THREAD)
     check(!probed)
+    Looper.clearMain()
     println("AXP_ANDROID_INTENT_HOST_PASS (fake Looper, NOT Android device)")
 }

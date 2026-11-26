@@ -26,7 +26,8 @@ class AttoXPUIIntentIngress(private val sceneGate: AttoXPSceneGate) {
         freshAccess: () -> AttoXPFreshAccess,
         nativeMutation: () -> Boolean
     ): AttoXPDecision {
-        if (Looper.myLooper() != Looper.getMainLooper())
+        val main = Looper.getMainLooper() ?: return AttoXPDecision.WRONG_UI_THREAD
+        if (Looper.myLooper() !== main)
             return AttoXPDecision.WRONG_UI_THREAD
         val access = freshAccess()
         return sceneGate.commitTrusted(

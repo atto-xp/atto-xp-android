@@ -21,8 +21,12 @@ class AttoXPSceneGate {
     private val retiredSceneIds = mutableSetOf<Long>()
     private var committing = false
 
-    private fun onUiThread(): Boolean =
-        Looper.myLooper() == Looper.getMainLooper()
+    private fun onUiThread(): Boolean {
+        /* Before main Looper initialization both values can be null. Equality
+         * would then admit native operations without any UI-thread authority. */
+        val main = Looper.getMainLooper() ?: return false
+        return Looper.myLooper() === main
+    }
 
     // Trusted native bridge must register principals, not guest-provided data.
     fun register(app: Long, scene: Long, owner: Long, generation: Long): Boolean {
