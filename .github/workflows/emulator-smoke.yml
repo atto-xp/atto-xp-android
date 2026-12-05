@@ -84,7 +84,12 @@ jobs:
           set -euo pipefail
           adb="$ANDROID_HOME/platform-tools/adb"
           pkg="org.attoxp.android.app/org.attoxp.android.MainActivity"
+          mkdir -p .build/android/lifecycle
           "$adb" logcat -c
+          capture_logs() {
+            "$adb" logcat -d -b all > ".build/android/lifecycle/cycle-$i.log"
+            "$adb" logcat -d -b crash > ".build/android/lifecycle/crash-$i.log"
+          }
           for i in $(seq 1 12); do
             # Prior smoke apps deliberately hold their final screen and can
             # still be the active Activity. Force a fresh process/activity
@@ -98,6 +103,12 @@ jobs:
               if [ "$count" -ge "$i" ]; then found=1; break; fi
               sleep 0.25
             done
+            capture_logs
+            if grep -E 'FATAL EXCEPTION|JNI DETECTED ERROR IN APPLICATION|Fatal signal [0-9]+' ".build/android/lifecycle/cycle-$i.log"; then
+              echo "Android lifecycle fatal log during cycle $i" >&2
+              cat ".build/android/lifecycle/crash-$i.log" >&2
+              exit 1
+            fi
             if [ "$found" -ne 1 ]; then
               echo "missing Android Activity onDestroy after JNI stop cycle $i" >&2
               "$adb" logcat -d | tail -80 >&2
@@ -118,3 +129,4 @@ jobs:
           path: |
             .build/android/*/smoke.png
             emulator.log
+            .build/android/lifecycle/*.log

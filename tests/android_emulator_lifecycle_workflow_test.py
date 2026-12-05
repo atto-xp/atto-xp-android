@@ -42,6 +42,11 @@ def verify_stress_workflow(text: str) -> None:
                     "FATAL EXCEPTION|JNI DETECTED ERROR IN APPLICATION|Fatal signal",
                     "ATTOXP_ANDROID_JNI_12_DESTROY_CYCLES_NATIVE_EMULATOR_PASS"),
             "cold-start admission, per-cycle teardown witness and fatal scan must be ordered")
+    require(ordered(block, "capture_logs()", 'logcat -d -b all', 'logcat -d -b crash',
+                    "for i in $(seq 1 12); do", "capture_logs\n",
+                    "Android lifecycle fatal log during cycle"),
+            "must retain per-cycle crash context and reject fatal logs")
+    require(".build/android/lifecycle/*.log" in text, "must archive lifecycle crash logs")
     require('grep -c \'ATTOXP_ANDROID_ACTIVITY_TEARDOWN_CONFIRMED\'' in block,
             "must require the actual Android Activity.onDestroy witness")
 
@@ -56,6 +61,8 @@ class EmulatorLifecycleWorkflowTests(unittest.TestCase):
 
     def test_mutations_fail_closed(self) -> None:
         mutations = [
+            ("missing-crash-buffer", self.source.replace("logcat -d -b crash", "logcat -d -s AttoXP", 1)),
+            ("missing-lifecycle-artifact", self.source.replace(".build/android/lifecycle/*.log", ".build/unrelated.log", 1)),
             ("missing-cold-start", self.source.replace(
                 '"$adb" shell am force-stop org.attoxp.android.app',
                 'echo "no cold start"', 1)),
