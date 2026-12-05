@@ -46,6 +46,8 @@ def verify_stress_workflow(text: str) -> None:
                     "for i in $(seq 1 12); do", "capture_logs\n",
                     "Android lifecycle fatal log during cycle"),
             "must retain per-cycle crash context and reject fatal logs")
+    require(block.count("FATAL EXCEPTION|JNI DETECTED ERROR IN APPLICATION|Fatal signal") == 2,
+            "both per-cycle and final fatal scans must remain")
     require(".build/android/lifecycle/*.log" in text, "must archive lifecycle crash logs")
     require('grep -c \'ATTOXP_ANDROID_ACTIVITY_TEARDOWN_CONFIRMED\'' in block,
             "must require the actual Android Activity.onDestroy witness")
@@ -76,7 +78,9 @@ class EmulatorLifecycleWorkflowTests(unittest.TestCase):
             ("missing-destroy-witness", self.source.replace(
                 "ATTOXP_ANDROID_ACTIVITY_TEARDOWN_CONFIRMED",
                 "UNRELATED_SHELL_EXIT", 1)),
-            ("missing-fatal-scan", self.source.replace(
+            ("missing-final-fatal-scan", "UNRELATED_NONFATAL_LOG".join(
+                self.source.rsplit("FATAL EXCEPTION|JNI DETECTED ERROR IN APPLICATION|Fatal signal", 1))),
+            ("missing-per-cycle-fatal-scan", self.source.replace(
                 "FATAL EXCEPTION|JNI DETECTED ERROR IN APPLICATION|Fatal signal",
                 "UNRELATED_NONFATAL_LOG", 1)),
         ]
