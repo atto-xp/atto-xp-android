@@ -14,6 +14,7 @@
 
 static JavaVM *g_vm;
 static jobject g_host;
+static pthread_mutex_t g_host_ref_mu = PTHREAD_MUTEX_INITIALIZER;
 static axp_app *g_app;
 static pthread_t g_ui_thread;
 static axp_smoke g_smoke;
@@ -32,6 +33,16 @@ static JNIEnv *current_env(int *attached) {
 }
 static void release_env(int attached) {
   if (attached) (*g_vm)->DetachCurrentThread(g_vm);
+}
+/* A detached Java global reference must never be used by a background
+ * post_drain callback. Duplicate it as a local ref while holding the same
+ * mutex used by the main-thread lifecycle teardown. */
+static void drop_host(JNIEnv *env) {
+  pthread_mutex_lock(&g_host_ref_mu);
+  jobject retired = g_host;
+  g_host = NULL;
+  pthread_mutex_unlock(&g_host_ref_mu);
+  if (retired) (*env)->DeleteGlobalRef(env, retired);
 }
 static int threw(JNIEnv *env) {
   if (!(*env)->ExceptionCheck(env)) return 0;
@@ -53,8 +64,16 @@ static void post_drain(void *ctx, axp_app *app) {
   int attached;
   JNIEnv *env = current_env(&attached);
   if (!env) return;
-  (*env)->CallVoidMethod(env, g_host, g_post_drain);
-  threw(env);
+  pthread_mutex_lock(&g_host_ref_mu);
+  jobject host = g_host ? (*env)->NewLocalRef(env, g_host) : NULL;
+  pthread_mutex_unlock(&g_host_ref_mu);
+  if (host) {
+    (*env)->CallVoidMethod(env, host, g_post_drain);
+    threw(env);
+    (*env)->DeleteLocalRef(env, host);
+  } else {
+    threw(env);
+  }
   release_env(attached);
 }
 
@@ -118,10 +137,15 @@ static void quarantined(void *ctx, axp_ui_result why) {
 JNIEXPORT jint JNICALL KOTLIN_FN(start)(JNIEnv *env, jobject self, jobject host) {
   (void)self;
   if (g_app) return AXP_UI_BAD_ARGUMENT;
-  (*env)->GetJavaVM(env, &g_vm);
+  if ((*env)->GetJavaVM(env, &g_vm) != JNI_OK) return AXP_UI_UNSUPPORTED;
   g_ui_thread = pthread_self();
-  g_host = (*env)->NewGlobalRef(env, host);
+  jobject new_host = (*env)->NewGlobalRef(env, host);
+  if (!new_host) { threw(env); return AXP_UI_QUOTA; }
+  pthread_mutex_lock(&g_host_ref_mu);
+  g_host = new_host;
+  pthread_mutex_unlock(&g_host_ref_mu);
   jclass cls = (*env)->GetObjectClass(env, host);
+  if (!cls) { threw(env); drop_host(env); return AXP_UI_UNSUPPORTED; }
   g_post_drain = (*env)->GetMethodID(env, cls, "postDrain", "()V");
   g_create = (*env)->GetMethodID(env, cls, "createNode", "(III[BJJJ)I");
   g_set_text = (*env)->GetMethodID(env, cls, "setText", "(I[B)I");
@@ -130,15 +154,33 @@ JNIEXPORT jint JNICALL KOTLIN_FN(start)(JNIEnv *env, jobject self, jobject host)
   g_press = (*env)->GetMethodID(env, cls, "smokePress", "(I)Z");
   g_read = (*env)->GetMethodID(env, cls, "smokeRead", "(I)[B");
   g_ready = (*env)->GetMethodID(env, cls, "smokeReady", "()Z");
-  if (threw(env)) return AXP_UI_UNSUPPORTED;
+  (*env)->DeleteLocalRef(env, cls);
+  const int unresolved = !g_post_drain || !g_create || !g_set_text ||
+      !g_remove || !g_quarantined || !g_press || !g_read || !g_ready;
+  if (threw(env) || unresolved) {
+    drop_host(env);
+    return AXP_UI_UNSUPPORTED;
+  }
   const axp_adapter_v1 adapter = {
       sizeof adapter, 0, NULL, is_ui, post_drain, create_node, set_text, remove_node, NULL, quarantined,
   };
   axp_app *app = NULL;
   const axp_ui_result created = axp_app_create(axp_guest_linked(), &adapter, &app);
-  if (created != AXP_UI_OK) return created;
+  if (created != AXP_UI_OK) {
+    drop_host(env);
+    return created;
+  }
   g_app = app;
-  return axp_app_start(app);
+  const axp_ui_result started = axp_app_start(app);
+  if (started != AXP_UI_OK) {
+    /* An init/render error can leave a quarantined allocated app.
+     * Clean the native scene and the retained Java host on every failure. */
+    axp_app_close(app);
+    axp_app_destroy(app);
+    g_app = NULL;
+    drop_host(env);
+  }
+  return started;
 }
 
 JNIEXPORT jint JNICALL KOTLIN_FN(press)(JNIEnv *env, jobject self, jlong hi, jlong lo, jlong generation) {
@@ -155,12 +197,13 @@ JNIEXPORT jint JNICALL KOTLIN_FN(drain)(JNIEnv *env, jobject self) {
 
 JNIEXPORT void JNICALL KOTLIN_FN(stop)(JNIEnv *env, jobject self) {
   (void)self;
-  if (!g_app) return;
-  axp_app_close(g_app);
-  axp_app_destroy(g_app);
+  axp_app *closing = g_app;
   g_app = NULL;
-  (*env)->DeleteGlobalRef(env, g_host);
-  g_host = NULL;
+  if (closing) {
+    axp_app_close(closing);
+    axp_app_destroy(closing);
+  }
+  drop_host(env);
 }
 
 static int smoke_press(void *ctx, uint32_t node) {
