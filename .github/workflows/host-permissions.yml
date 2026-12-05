@@ -7,7 +7,7 @@ permissions:
 jobs:
   android-host-only:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -45,6 +45,33 @@ jobs:
           mkdir -p .build
           kotlinc native/AttoXPSceneGate.kt tests/android/os/Looper.kt tests/AttoXPSceneGateHostTest.kt -include-runtime -d .build/attoxp-android-host.jar
           java -jar .build/attoxp-android-host.jar
+      - name: Compile and run exhaustive JNI node-ID admission against real Kotlin
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .build
+          kotlinc app/src/main/java/org/attoxp/android/AttoXPNodeAdmission.kt \
+            tests/AttoXPNodeAdmissionHostTest.kt \
+            -include-runtime -d .build/attoxp-node-host.jar
+          java -jar .build/attoxp-node-host.jar | tee .build/node-admission-host.log
+          grep -Fx 'ATTOXP_ANDROID_NODE_ADMISSION_HOST_PASS cases=35378' .build/node-admission-host.log
+      - name: Reject mutated production node bounds and premature publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/android_node_adapter_source_test.py 2>&1 | tee .build/node-adapter-source.log
+          grep -Fx 'ATTOXP_ANDROID_NODE_CREATE_GUARD_MUTANT_CAUGHT' .build/node-adapter-source.log
+          grep -Fx 'ATTOXP_ANDROID_NODE_PARTIAL_PUBLICATION_MUTANT_CAUGHT' .build/node-adapter-source.log
+          grep -Fx 'ATTOXP_ANDROID_NODE_INDEX_GUARD_MUTANT_CAUGHT' .build/node-adapter-source.log
+      - name: Reject mutation of cold-start JNI teardown stress workflow (source-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/android_emulator_lifecycle_workflow_test.py 2>&1 | tee .build/android-emulator-stress-policy.log
+          grep -Fx 'AXP_ANDROID_EMULATOR_STRESS_POLICY_SOURCE_PASS' .build/android-emulator-stress-policy.log
+          for name in missing-cold-start cold-start-after-launch two-runs-not-twelve missing-destroy-witness missing-fatal-scan; do
+            grep -Fx "AXP_ANDROID_EMULATOR_STRESS_POLICY_MUTANT_CAUGHT name=$name" .build/android-emulator-stress-policy.log
+          done
       - name: Compile real Android Views counter against Android SDK
         shell: bash
         run: |

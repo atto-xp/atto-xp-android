@@ -78,6 +78,38 @@ jobs:
         run: AXP_APP_NAME=counter AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/counter bash scripts/build.sh
       - name: Navigation on real Android Views in the emulator
         run: AXP_APP_NAME=navigation AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/navigation bash scripts/build.sh
+      - name: Execute twelve Android activity native-JNI stop plus pending drain cycles
+        shell: bash
+        run: |
+          set -euo pipefail
+          adb="$ANDROID_HOME/platform-tools/adb"
+          pkg="org.attoxp.android.app/org.attoxp.android.MainActivity"
+          "$adb" logcat -c
+          for i in $(seq 1 12); do
+            # Prior smoke apps deliberately hold their final screen and can
+            # still be the active Activity. Force a fresh process/activity
+            # before the stress launch; never substitute a process kill for
+            # the in-cycle onDestroy marker that remains mandatory below.
+            "$adb" shell am force-stop org.attoxp.android.app
+            "$adb" shell am start -W -n "$pkg" --ez axp_lifecycle_stress true >/dev/null
+            found=0
+            for _ in $(seq 1 40); do
+              count="$("$adb" logcat -d -s AttoXP:I '*:S' | grep -c 'ATTOXP_ANDROID_ACTIVITY_TEARDOWN_CONFIRMED' || true)"
+              if [ "$count" -ge "$i" ]; then found=1; break; fi
+              sleep 0.25
+            done
+            if [ "$found" -ne 1 ]; then
+              echo "missing Android Activity onDestroy after JNI stop cycle $i" >&2
+              "$adb" logcat -d | tail -80 >&2
+              exit 1
+            fi
+          done
+          logs="$("$adb" logcat -d)"
+          if grep -E 'FATAL EXCEPTION|JNI DETECTED ERROR IN APPLICATION|Fatal signal [0-9]+' <<<"$logs"; then
+            echo "Android native lifecycle crash during stress cycles" >&2
+            exit 1
+          fi
+          echo 'ATTOXP_ANDROID_JNI_12_DESTROY_CYCLES_NATIVE_EMULATOR_PASS'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2, fixed upstream commit
         if: always()
         with:

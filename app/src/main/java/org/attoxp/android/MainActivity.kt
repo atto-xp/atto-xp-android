@@ -54,6 +54,15 @@ class MainActivity : Activity() {
         if (!started) {
             Log.e(TAG, "AXP_SMOKE FAIL start status=$status")
             if (smoke) exitProcess(1)
+        } else if (intent.getBooleanExtra("axp_lifecycle_stress", false)) {
+            // Emulator-only adversarial scenario: enqueue drain callbacks,
+            // retire the JNI app before they execute, then finish the Activity.
+            handler.post {
+                repeat(128) { postDrain() }
+                AttoXPNative.stop()
+                started = false
+                finish()
+            }
         } else if (smoke) {
             AttoXPNative.smokeBegin()
             handler.post(::smokeTick)
@@ -61,12 +70,19 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (started) AttoXPNative.stop()
+        // The UI turn is terminal before any pending Handler tasks can run.
+        val hadSession = started
         started = false
+        handler.removeCallbacksAndMessages(null)
+        if (hadSession) AttoXPNative.stop()
+        if (intent.getBooleanExtra("axp_lifecycle_stress", false)) {
+            Log.i(TAG, "ATTOXP_ANDROID_ACTIVITY_TEARDOWN_CONFIRMED")
+        }
         super.onDestroy()
     }
 
     private fun smokeTick() {
+        if (!started) return
         val status = AttoXPNative.smokeTick()
         if (status == SMOKE_RUNNING) {
             handler.postDelayed(::smokeTick, 20)
@@ -81,11 +97,22 @@ class MainActivity : Activity() {
 
     @Suppress("unused")
     fun postDrain() {
-        handler.post { AttoXPNative.drain() }
+        handler.post {
+            // The global JNI pointer may be destroyed by a preceding
+            // onDestroy event; never touch it after scene teardown.
+            if (started) AttoXPNative.drain()
+        }
     }
 
     @Suppress("unused")
     fun createNode(id: Int, kind: Int, parent: Int, text: ByteArray, hi: Long, lo: Long, generation: Long): Int {
+        // JNI inputs are untrusted integers. Admit the node and its parent
+        // before constructing widgets or indexing either native node array.
+        if (!AttoXPNodeAdmission.validCreate(id, parent, views.size, views.getOrNull(id) != null)) {
+            return UI_UNSUPPORTED
+        }
+        val container = if (parent == 0) null else
+            (views[parent] as? LinearLayout ?: return UI_UNSUPPORTED)
         val string = String(text, Charsets.UTF_8)
         val view: View = when (kind) {
             KIND_COLUMN -> LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -101,7 +128,6 @@ class MainActivity : Activity() {
             }
             else -> return UI_UNSUPPORTED
         }
-        views[id] = view
         if (parent == 0) {
             val margin = (24 * resources.displayMetrics.density).toInt()
             val params = FrameLayout.LayoutParams(
@@ -110,19 +136,22 @@ class MainActivity : Activity() {
             params.setMargins(margin, margin * 2, margin, margin)
             root.addView(view, params)
         } else {
-            val container = views[parent] as? LinearLayout ?: return UI_UNSUPPORTED
             val params = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             )
             val gap = (6 * resources.displayMetrics.density).toInt()
             params.setMargins(0, gap, gap, gap)
-            container.addView(view, params)
+            // The parent type was checked before any view construction.
+            container!!.addView(view, params)
         }
+        // Do not publish a partially attached or rejected node.
+        views[id] = view
         return UI_OK
     }
 
     @Suppress("unused")
     fun setText(id: Int, text: ByteArray): Int {
+        if (!AttoXPNodeAdmission.validId(id, views.size)) return UI_UNSUPPORTED
         val view = views[id] as? TextView ?: return UI_UNSUPPORTED // Button is a TextView.
         view.text = String(text, Charsets.UTF_8)
         return UI_OK
@@ -130,6 +159,7 @@ class MainActivity : Activity() {
 
     @Suppress("unused")
     fun removeNode(id: Int): Int {
+        if (!AttoXPNodeAdmission.validId(id, views.size)) return UI_UNSUPPORTED
         val view = views[id] ?: return UI_UNSUPPORTED
         (view.parent as? ViewGroup)?.removeView(view)
         views[id] = null

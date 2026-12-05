@@ -1,0 +1,41 @@
+name: AttoXP JNI host reference lifecycle guard
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  jni-lifecycle-source-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # pinned v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Bind immutable pull request source head and tree
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          printf 'HEAD=%s\nTREE=%s\nRUN_ID=%s\nATTEMPT=%s\n' \
+            "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+      - name: Execute actual source guard with deliberate negative mutations
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/jni_lifecycle_source_test.py 2>&1 | tee .jni-lifecycle.log
+          grep -Fx 'ATTOXP_JNI_HOST_REF_MUTANT_CAUGHT' .jni-lifecycle.log
+          grep -Fx 'ATTOXP_ANDROID_DRAIN_AFTER_DESTROY_MUTANT_CAUGHT' .jni-lifecycle.log
+      - name: Preserve evidence category
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --quiet --exit-code
+          git diff --cached --quiet --exit-code
+          echo 'JNI_LIFECYCLE_SOURCE_GUARDS=HOST_POLICY_ONLY'
+          echo 'ANDROID_NDK_EMULATOR_PROOF=SEPARATE_WORKFLOW'
+          echo 'OFFICIAL_ATTO_COMPILER_GUEST=NOT_EXECUTED'
