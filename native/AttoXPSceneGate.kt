@@ -21,8 +21,12 @@ class AttoXPSceneGate {
     private val retiredSceneIds = mutableSetOf<Long>()
     private var committing = false
 
-    private fun onUiThread(): Boolean =
-        Looper.myLooper() == Looper.getMainLooper()
+    private fun onUiThread(): Boolean {
+        /* Before main Looper initialization both values can be null. Equality
+         * would then admit native operations without any UI-thread authority. */
+        val main = Looper.getMainLooper() ?: return false
+        return Looper.myLooper() === main
+    }
 
     // Trusted native bridge must register principals, not guest-provided data.
     fun register(app: Long, scene: Long, owner: Long, generation: Long): Boolean {
@@ -122,8 +126,10 @@ class AttoXPSceneGate {
         }
     }
 
-    /** Host-only check before delivering an already queued button/action event.
-     * A queued event never carries a native View reference or authority. */
+    /** Trusted host-only read-only delivery check for a queued button/action.
+     * The host must supply freshly evaluated actor authority (and check any
+     * OS permission/entitlement needed by the action before using it).
+     * No native View reference, mutation closure or authority crosses a channel. */
     fun admitEvent(app: Long, scene: Long, owner: Long, generation: Long,
                    expectedRevision: Long, actorCapability: Boolean): AttoXPDecision {
         if (!onUiThread()) return AttoXPDecision.WRONG_UI_THREAD
