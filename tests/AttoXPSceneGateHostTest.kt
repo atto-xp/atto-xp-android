@@ -19,6 +19,7 @@ fun main() {
           AttoXPDecision.COMMITTED)
     check(revisionGate.closeAtRevision(1,88,3,4,0,true) ==
           AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(revisionGate.admitEvent(1,88,3,4,0,true) == AttoXPDecision.STALE_OR_WRONG_OWNER)
     check(!revisionGate.register(1,88,3,5))
 
     val gate = AttoXPSceneGate()
@@ -52,11 +53,26 @@ fun main() {
     worker.join()
     check(otherThreadResult == AttoXPDecision.WRONG_UI_THREAD)
 
+    check(gate.admitEvent(1,2,3,4,0,true) == AttoXPDecision.PREFLIGHT_ONLY)
+    check(gate.admitEvent(9,2,3,4,0,true) == AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(gate.admitEvent(1,99,3,4,0,true) == AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(gate.admitEvent(1,2,99,4,0,true) == AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(gate.admitEvent(1,2,3,9,0,true) == AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(gate.admitEvent(1,2,3,4,0,false) == AttoXPDecision.PERMISSION_DENIED)
+    check(gate.admitEvent(1,2,3,4,1,true) == AttoXPDecision.REVISION)
+    val eventWorker = Thread { otherThreadResult = gate.admitEvent(1,2,3,4,0,true) }
+    eventWorker.start()
+    eventWorker.join()
+    check(otherThreadResult == AttoXPDecision.WRONG_UI_THREAD)
+
     var changes=0
     check(gate.commitTrusted(1,2,3,4,0,5,1,true,true,true) {
+        check(gate.admitEvent(1,2,3,4,0,true) == AttoXPDecision.REENTRANT)
         changes++; true
     } == AttoXPDecision.COMMITTED)
     check(changes==1)
+    check(gate.admitEvent(1,2,3,4,0,true) == AttoXPDecision.REVISION)
+    check(gate.admitEvent(1,2,3,4,1,true) == AttoXPDecision.PREFLIGHT_ONLY)
     check(gate.preflight(1,2,3,4,0,5,1,true,true,true)==AttoXPDecision.REVISION)
     check(gate.commitTrusted(1,2,3,4,1,5,1,false,true,true) {
         changes++; true
@@ -73,6 +89,7 @@ fun main() {
           AttoXPDecision.STALE_OR_WRONG_OWNER)
     gate.close(1,2,3,4,true)
     check(admit() == AttoXPDecision.STALE_OR_WRONG_OWNER)
+    check(gate.admitEvent(1,2,3,4,2,true) == AttoXPDecision.STALE_OR_WRONG_OWNER)
     check(!gate.register(1,2,3,6))
     val race = AttoXPSceneGate()
     check(race.register(9,10,11,12))

@@ -86,6 +86,11 @@ jobs:
           pkg="org.attoxp.android.app/org.attoxp.android.MainActivity"
           "$adb" logcat -c
           for i in $(seq 1 12); do
+            # Prior smoke apps deliberately hold their final screen and can
+            # still be the active Activity. Force a fresh process/activity
+            # before the stress launch; never substitute a process kill for
+            # the in-cycle onDestroy marker that remains mandatory below.
+            "$adb" shell am force-stop org.attoxp.android.app
             "$adb" shell am start -W -n "$pkg" --ez axp_lifecycle_stress true >/dev/null
             found=0
             for _ in $(seq 1 40); do
