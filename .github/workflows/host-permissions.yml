@@ -69,7 +69,7 @@ jobs:
           set -euo pipefail
           python3 tests/android_emulator_lifecycle_workflow_test.py 2>&1 | tee .build/android-emulator-stress-policy.log
           grep -Fx 'AXP_ANDROID_EMULATOR_STRESS_POLICY_SOURCE_PASS' .build/android-emulator-stress-policy.log
-          for name in missing-cold-start cold-start-after-launch two-runs-not-twelve missing-destroy-witness missing-fatal-scan; do
+          for name in missing-crash-buffer missing-lifecycle-artifact missing-cold-start cold-start-after-launch two-runs-not-twelve missing-destroy-witness missing-final-fatal-scan missing-per-cycle-fatal-scan; do
             grep -Fx "AXP_ANDROID_EMULATOR_STRESS_POLICY_MUTANT_CAUGHT name=$name" .build/android-emulator-stress-policy.log
           done
       - name: Compile real Android Views counter against Android SDK
