@@ -73,6 +73,43 @@ int axp_wire_valid_text(const uint8_t *s, size_t len) {
   return 1;
 }
 
+/* Canonical only: no plus sign, leading zeros or "-0", so equal values always
+ * have equal bytes. */
+static int parse_i64(const uint8_t *s, size_t len, size_t *at, int64_t *out) {
+  size_t i = *at;
+  const int negative = i < len && s[i] == '-';
+  if (negative) i++;
+  const size_t first = i;
+  const uint64_t limit = (uint64_t)INT64_MAX + (negative ? 1u : 0u);
+  uint64_t magnitude = 0;
+  while (i < len && s[i] >= '0' && s[i] <= '9') {
+    const uint64_t digit = (uint64_t)(s[i] - '0');
+    if (magnitude > (limit - digit) / 10u) return 0;
+    magnitude = magnitude * 10u + digit;
+    i++;
+  }
+  if (i == first || (s[first] == '0' && (i - first > 1 || negative))) return 0;
+  if (!negative) *out = (int64_t)magnitude;
+  else *out = magnitude > (uint64_t)INT64_MAX ? INT64_MIN : -(int64_t)magnitude;
+  *at = i;
+  return 1;
+}
+
+int axp_wire_parse_slider(const uint8_t *text, size_t len, axp_wire_slider *slider) {
+  if (!text || !slider) return 0;
+  axp_wire_slider s;
+  size_t at = 0;
+  if (!parse_i64(text, len, &at, &s.value) || at >= len || text[at++] != ' ' ||
+      !parse_i64(text, len, &at, &s.min) || at >= len || text[at++] != ' ' ||
+      !parse_i64(text, len, &at, &s.max) || at != len)
+    return 0;
+  if (s.min >= s.max || s.value < s.min || s.value > s.max ||
+      (uint64_t)s.max - (uint64_t)s.min > AXP_UI_MAX_SLIDER_STEPS)
+    return 0;
+  *slider = s;
+  return 1;
+}
+
 void axp_wire_cursor_init(axp_wire_cursor *c, const uint8_t *data, size_t size) {
   if (!c) return;
   c->data = data;
@@ -135,15 +172,29 @@ int axp_wire_next(axp_wire_cursor *c, axp_wire_op *op) {
 
 static int known_kind(uint8_t kind) {
   return kind == AXP_NODE_COLUMN || kind == AXP_NODE_ROW ||
-         kind == AXP_NODE_TEXT || kind == AXP_NODE_BUTTON;
+         kind == AXP_NODE_TEXT || kind == AXP_NODE_BUTTON ||
+         kind == AXP_NODE_SWITCH || kind == AXP_NODE_SLIDER;
 }
 static int is_container(uint8_t kind) {
   return kind == AXP_NODE_COLUMN || kind == AXP_NODE_ROW;
 }
+/* Interactive kinds carry a nonzero action and open a press token in the
+ * runtime; the guest reducer, not the host, gives the action meaning. */
+static int is_interactive(uint8_t kind) {
+  return kind == AXP_NODE_BUTTON || kind == AXP_NODE_SWITCH ||
+         kind == AXP_NODE_SLIDER;
+}
 static int has_text(uint8_t kind) {
-  return kind == AXP_NODE_TEXT || kind == AXP_NODE_BUTTON;
+  return kind == AXP_NODE_TEXT || kind == AXP_NODE_BUTTON ||
+         kind == AXP_NODE_SWITCH || kind == AXP_NODE_SLIDER;
 }
 static int valid_id(uint32_t id) { return id >= 1 && id <= AXP_UI_MAX_NODES; }
+
+/* Every action in a slider's block must be positive and fit in an i64. */
+static int valid_slider_action(const axp_wire_node *n) {
+  return n->action == 0 ||
+         (n->action > 0 && n->action <= INT64_MAX - (n->slider.max - n->slider.min));
+}
 
 /* Treat both trees and the wire byte span as disjoint address ranges.
  * Comparing only tree pointer equality misses partially overlapping buffers;
@@ -193,10 +244,13 @@ axp_ui_result axp_wire_validate(const axp_wire_tree *before, const uint8_t *data
             return AXP_UI_BAD_ARGUMENT;
         }
         if (op.id == 1 && op.parent != 0) return AXP_UI_BAD_ARGUMENT;
-        if (op.action != 0 && op.kind != AXP_NODE_BUTTON) return AXP_UI_BAD_ARGUMENT;
+        if (op.action != 0 && !is_interactive(op.kind)) return AXP_UI_BAD_ARGUMENT;
         if (op.text_len > AXP_UI_MAX_TEXT_BYTES) return AXP_UI_QUOTA;
         if (op.text_len != 0 && !has_text(op.kind)) return AXP_UI_BAD_ARGUMENT;
         if (!axp_wire_valid_text(op.text, op.text_len)) return AXP_UI_BAD_ARGUMENT;
+        if (op.kind == AXP_NODE_SLIDER &&
+            !axp_wire_parse_slider(op.text, op.text_len, &n->slider))
+          return AXP_UI_BAD_ARGUMENT;
         n->live = 1;
         n->kind = op.kind;
         n->parent = op.parent;
@@ -210,9 +264,12 @@ axp_ui_result axp_wire_validate(const axp_wire_tree *before, const uint8_t *data
         if (!n->live || !has_text(n->kind)) return AXP_UI_BAD_ARGUMENT;
         if (op.text_len > AXP_UI_MAX_TEXT_BYTES) return AXP_UI_QUOTA;
         if (!axp_wire_valid_text(op.text, op.text_len)) return AXP_UI_BAD_ARGUMENT;
+        if (n->kind == AXP_NODE_SLIDER &&
+            !axp_wire_parse_slider(op.text, op.text_len, &n->slider))
+          return AXP_UI_BAD_ARGUMENT;
         break;
       case AXP_WIRE_SET_ACTION:
-        if (!n->live || n->kind != AXP_NODE_BUTTON) return AXP_UI_BAD_ARGUMENT;
+        if (!n->live || !is_interactive(n->kind)) return AXP_UI_BAD_ARGUMENT;
         n->action = op.action;
         break;
       case AXP_WIRE_REMOVE:
@@ -229,6 +286,12 @@ axp_ui_result axp_wire_validate(const axp_wire_tree *before, const uint8_t *data
   if (seen != operation_count) return AXP_UI_BAD_ARGUMENT;
   /* A committed scene always has a root. */
   if (staged.live_count == 0 || !staged.nodes[1].live) return AXP_UI_BAD_ARGUMENT;
+  /* Checked on the finished tree: one batch may change a range and its action. */
+  for (uint32_t id = 1; id <= AXP_UI_MAX_NODES; ++id) {
+    const axp_wire_node *n = &staged.nodes[id];
+    if (n->live && n->kind == AXP_NODE_SLIDER && !valid_slider_action(n))
+      return AXP_UI_BAD_ARGUMENT;
+  }
   memcpy(t, &staged, sizeof(*t));
   return AXP_UI_OK;
 }

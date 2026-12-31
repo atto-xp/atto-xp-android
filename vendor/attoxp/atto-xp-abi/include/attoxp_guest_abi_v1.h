@@ -16,11 +16,22 @@ extern "C" {
 #define AXP_GUEST_ABI_MAJOR 1
 #define AXP_GUEST_ABI_MINOR 0
 
+/* Node kinds. Kinds are additive within v1.0: hosts fail closed on unknown
+ * kinds, old guests never emit the new ones, and `axp_app_create` keeps its
+ * strict major/minor equality check, so no minor bump is required. */
 typedef enum axp_node_kind {
   AXP_NODE_COLUMN = 1,
   AXP_NODE_ROW = 2,
   AXP_NODE_TEXT = 3,
-  AXP_NODE_BUTTON = 4
+  AXP_NODE_BUTTON = 4,
+  /* Interactive like BUTTON: text carries "0" or "1"; a press sends the
+   * node's action to update() and the guest reducer decides the toggle. */
+  AXP_NODE_SWITCH = 5,
+  /* Text carries "value min max" as decimal integers, for example "42 0 100".
+   * The action is the first of a block with one action per value: when the
+   * user picks v, update() gets action + (v - min). An action of 0 makes the
+   * slider read-only. See docs/SLIDER.md. */
+  AXP_NODE_SLIDER = 6
 } axp_node_kind;
 
 /* Function table over the guest's exports. A table rather than direct calls

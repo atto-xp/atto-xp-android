@@ -4,7 +4,10 @@ import android.app.Activity
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -14,14 +17,17 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.system.exitProcess
 
-/** Android Views adapter: AttoXP nodes as real LinearLayout, TextView and Button. */
+/** Android Views adapter: AttoXP nodes as real LinearLayout, TextView, Button, Switch and SeekBar. */
 class MainActivity : Activity() {
     private companion object {
         const val KIND_COLUMN = 1
         const val KIND_ROW = 2
         const val KIND_TEXT = 3
         const val KIND_BUTTON = 4
+        const val KIND_SWITCH = 5
+        const val KIND_SLIDER = 6
         const val UI_OK = 0
+        const val UI_BAD_ARGUMENT = 101
         const val UI_UNSUPPORTED = 111
         const val SMOKE_RUNNING = 0
         const val SMOKE_PASS = 1
@@ -126,6 +132,12 @@ class MainActivity : Activity() {
                 isAllCaps = false
                 setOnClickListener { AttoXPNative.press(hi, lo, generation) }
             }
+            KIND_SWITCH -> AttoXPSwitch(this) { AttoXPNative.press(hi, lo, generation) }.apply {
+                if (!show(string)) return UI_BAD_ARGUMENT
+            }
+            KIND_SLIDER -> AttoXPSlider(this) { AttoXPNative.pressSlider(hi, lo, generation, it) }.apply {
+                if (!show(text)) return UI_BAD_ARGUMENT
+            }
             else -> return UI_UNSUPPORTED
         }
         if (parent == 0) {
@@ -136,9 +148,10 @@ class MainActivity : Activity() {
             params.setMargins(margin, margin * 2, margin, margin)
             root.addView(view, params)
         } else {
-            val params = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            )
+            // A SeekBar has no useful width of its own.
+            val width = if (view is AttoXPSlider) (240 * resources.displayMetrics.density).toInt()
+                else ViewGroup.LayoutParams.WRAP_CONTENT
+            val params = LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT)
             val gap = (6 * resources.displayMetrics.density).toInt()
             params.setMargins(0, gap, gap, gap)
             // The parent type was checked before any view construction.
@@ -152,8 +165,13 @@ class MainActivity : Activity() {
     @Suppress("unused")
     fun setText(id: Int, text: ByteArray): Int {
         if (!AttoXPNodeAdmission.validId(id, views.size)) return UI_UNSUPPORTED
-        val view = views[id] as? TextView ?: return UI_UNSUPPORTED // Button is a TextView.
-        view.text = String(text, Charsets.UTF_8)
+        val string = String(text, Charsets.UTF_8)
+        when (val view = views[id]) {
+            is AttoXPSwitch -> if (!view.show(string)) return UI_BAD_ARGUMENT
+            is AttoXPSlider -> if (!view.show(text)) return UI_BAD_ARGUMENT
+            is TextView -> view.text = string // Button is a TextView, and so is Switch.
+            else -> return UI_UNSUPPORTED
+        }
         return UI_OK
     }
 
@@ -177,15 +195,47 @@ class MainActivity : Activity() {
 
     @Suppress("unused")
     fun smokePress(id: Int): Boolean {
-        val button = views.getOrNull(id) as? Button ?: return false
+        val button = views.getOrNull(id) as? Button ?: return false // Switch is a Button.
         if (!button.isShown) return false
-        return button.performClick()
+        // A Switch has no click listener, so its performClick returns false.
+        return button.performClick() || button is AttoXPSwitch
+    }
+
+    /** One step up or down is an arrow key; anything else is a real touch drag. */
+    @Suppress("unused")
+    fun smokePick(id: Int, value: Long): Boolean {
+        val slider = views.getOrNull(id) as? AttoXPSlider ?: return false
+        if (!slider.isShown) return false
+        when (value - slider.guestValue) {
+            1L -> return slider.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+            -1L -> return slider.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT))
+        }
+        val from = slider.paddingLeft.toFloat()
+        val track = slider.width - slider.paddingLeft - slider.paddingRight
+        val to = from + track * (slider.progress + (value - slider.guestValue)) / slider.max
+        val start = SystemClock.uptimeMillis()
+        fun touch(action: Int, x: Float) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, slider.height / 2f, 0)
+            slider.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        touch(MotionEvent.ACTION_DOWN, from)
+        touch(MotionEvent.ACTION_MOVE, to)
+        val reached = slider.picked == value // letting go puts the slider back
+        touch(MotionEvent.ACTION_UP, to)
+        return reached
     }
 
     @Suppress("unused")
     fun smokeRead(id: Int): ByteArray? {
-        val view = views.getOrNull(id) as? TextView ?: return null
+        val view = views.getOrNull(id) ?: return null
         if (!view.isShown) return null
-        return view.text.toString().toByteArray(Charsets.UTF_8)
+        val shown = when (view) {
+            is AttoXPSwitch -> if (view.isChecked) "1" else "0"
+            is AttoXPSlider -> view.shownText()
+            is TextView -> view.text.toString()
+            else -> return null
+        }
+        return shown.toByteArray(Charsets.UTF_8)
     }
 }
