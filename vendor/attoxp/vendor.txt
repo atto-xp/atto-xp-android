@@ -26,3 +26,6 @@ atto-xp-examples apps/theme/smoke.c
 atto-xp-examples guest/slider.ll
 atto-xp-examples guest/slider.provenance.json
 atto-xp-examples apps/slider/smoke.c
+atto-xp-examples guest/greeting.ll
+atto-xp-examples guest/greeting.provenance.json
+atto-xp-examples apps/greeting/smoke.c

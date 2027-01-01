@@ -59,6 +59,7 @@ internal class AttoXPRoot(context: Context) : FrameLayout(context) {
 internal class AttoXPField(context: Context, val number: Long) : EditText(context) {
     private companion object {
         const val MAX_BYTES = 256 // AXP_UI_MAX_FIELD_BYTES
+        const val UI_BAD_ARGUMENT = 101 // AXP_UI_BAD_ARGUMENT
         const val UI_QUOTA = 107 // AXP_UI_QUOTA
     }
 
@@ -111,7 +112,17 @@ internal class AttoXPField(context: Context, val number: Long) : EditText(contex
     private fun report() {
         if (!isComposing()) tidy()
         val bytes = text.toString().toByteArray(Charsets.UTF_8)
-        unsent = AttoXPNative.edit(token[0], token[1], token[2], revision, bytes) == UI_QUOTA
+        val result = AttoXPNative.edit(token[0], token[1], token[2], revision, bytes)
+        unsent = result == UI_QUOTA || result == UI_BAD_ARGUMENT // the second if it is too long
+    }
+
+    /**
+     * Android calls this after everything a keyboard does. Ending a word changes no
+     * text, so [TextWatcher] stays silent, and this is the only sign of it.
+     */
+    override fun onEndBatchEdit() {
+        super.onEndBatchEdit()
+        if (unsent && !ownChange && !isComposing()) report()
     }
 
     fun reportAgain() {
@@ -120,7 +131,11 @@ internal class AttoXPField(context: Context, val number: Long) : EditText(contex
 
     /** For a press, which must see the text the user sees. */
     fun finish() {
-        clearComposingText()
+        if (isComposing()) {
+            clearComposingText()
+            // Otherwise the keyboard sends the whole word again with the next letter.
+            keyboard().restartInput(this)
+        }
         report()
     }
 
@@ -178,7 +193,8 @@ internal class AttoXPField(context: Context, val number: Long) : EditText(contex
     /**
      * Goes on typing like an input method, without touching the focus or the cursor.
      * A character that isn't ASCII stays unfinished until the next call, so a field
-     * that was rebuilt in between must still be composing.
+     * that was rebuilt in between must still be composing. Typing what is already
+     * there only ends the word, as a keyboard does when the user taps elsewhere.
      */
     fun smokeType(wanted: String): Boolean {
         if (text.isEmpty()) {
@@ -189,7 +205,12 @@ internal class AttoXPField(context: Context, val number: Long) : EditText(contex
         }
         if (!isFocused || interrupted || isComposing() != leftUnfinished) return false
         val input = super.onCreateInputConnection(EditorInfo()) ?: return false
+        val onlyEndsWord = leftUnfinished && text.toString() == wanted
         input.finishComposingText()
+        if (onlyEndsWord) {
+            leftUnfinished = false
+            return !isComposing()
+        }
         repeat(300) {
             if (!wanted.startsWith(text.toString())) input.deleteSurroundingTextInCodePoints(1, 0)
         }
