@@ -18,7 +18,8 @@ static pthread_mutex_t g_host_ref_mu = PTHREAD_MUTEX_INITIALIZER;
 static axp_app *g_app;
 static pthread_t g_ui_thread;
 static axp_smoke g_smoke;
-static jmethodID g_post_drain, g_create, g_set_text, g_remove, g_quarantined, g_press, g_read, g_ready, g_pick;
+static jmethodID g_post_drain, g_create, g_set_text, g_remove, g_quarantined, g_press, g_read, g_ready, g_pick,
+    g_type, g_committed;
 
 /* post_drain alone can arrive off the UI thread, possibly on a detached one. */
 static JNIEnv *current_env(int *attached) {
@@ -124,6 +125,16 @@ static axp_ui_result remove_node(void *ctx, uint32_t id) {
   return result;
 }
 
+static void committed(void *ctx, uint64_t revision) {
+  (void)ctx; (void)revision;
+  int attached;
+  JNIEnv *env = current_env(&attached);
+  if (!env) return;
+  (*env)->CallVoidMethod(env, g_host, g_committed);
+  threw(env);
+  release_env(attached);
+}
+
 static void quarantined(void *ctx, axp_ui_result why) {
   (void)ctx;
   int attached;
@@ -155,15 +166,18 @@ JNIEXPORT jint JNICALL KOTLIN_FN(start)(JNIEnv *env, jobject self, jobject host)
   g_read = (*env)->GetMethodID(env, cls, "smokeRead", "(I)[B");
   g_ready = (*env)->GetMethodID(env, cls, "smokeReady", "()Z");
   g_pick = (*env)->GetMethodID(env, cls, "smokePick", "(IJ)Z");
+  g_type = (*env)->GetMethodID(env, cls, "smokeType", "(I[B)Z");
+  g_committed = (*env)->GetMethodID(env, cls, "committed", "()V");
   (*env)->DeleteLocalRef(env, cls);
   const int unresolved = !g_post_drain || !g_create || !g_set_text ||
-      !g_remove || !g_quarantined || !g_press || !g_read || !g_ready || !g_pick;
+      !g_remove || !g_quarantined || !g_press || !g_read || !g_ready || !g_pick ||
+      !g_type || !g_committed;
   if (threw(env) || unresolved) {
     drop_host(env);
     return AXP_UI_UNSUPPORTED;
   }
   const axp_adapter_v1 adapter = {
-      sizeof adapter, 0, NULL, is_ui, post_drain, create_node, set_text, remove_node, NULL, quarantined,
+      sizeof adapter, 0, NULL, is_ui, post_drain, create_node, set_text, remove_node, committed, quarantined,
   };
   axp_app *app = NULL;
   const axp_ui_result created = axp_app_create(axp_guest_linked(), &adapter, &app);
@@ -214,6 +228,40 @@ JNIEXPORT jlongArray JNICALL KOTLIN_FN(parseSlider)(JNIEnv *env, jobject self, j
   return result;
 }
 
+JNIEXPORT jlong JNICALL KOTLIN_FN(field)(JNIEnv *env, jobject self, jlong hi, jlong lo, jlong generation) {
+  (void)env; (void)self;
+  const axp_ui_handle_v1 token = {(uint64_t)hi, (uint64_t)lo, (uint64_t)generation};
+  return axp_app_field(g_app, token);
+}
+
+JNIEXPORT jint JNICALL KOTLIN_FN(edit)(JNIEnv *env, jobject self, jlong hi, jlong lo, jlong generation,
+                                      jlong revision, jbyteArray text) {
+  (void)self;
+  if (!g_app) return AXP_UI_CLOSED_SCENE;
+  jbyte bytes[AXP_UI_MAX_FIELD_BYTES];
+  const jsize len = (*env)->GetArrayLength(env, text);
+  if ((size_t)len > sizeof bytes) return AXP_UI_BAD_ARGUMENT;
+  (*env)->GetByteArrayRegion(env, text, 0, len, bytes);
+  const axp_ui_handle_v1 token = {(uint64_t)hi, (uint64_t)lo, (uint64_t)generation};
+  return axp_app_edit(g_app, token, revision, (const char *)bytes, (size_t)len);
+}
+
+/* {label length, revision, contents offset}, or null if the text is not a valid field. */
+JNIEXPORT jlongArray JNICALL KOTLIN_FN(parseField)(JNIEnv *env, jobject self, jbyteArray text) {
+  (void)self;
+  /* The runtime puts what the user typed after the guest's label and revision. */
+  jbyte bytes[AXP_UI_MAX_TEXT_BYTES + AXP_UI_MAX_FIELD_BYTES];
+  const jsize len = (*env)->GetArrayLength(env, text);
+  if ((size_t)len > sizeof bytes) return NULL;
+  (*env)->GetByteArrayRegion(env, text, 0, len, bytes);
+  axp_wire_field field;
+  if (!axp_wire_parse_field((const uint8_t *)bytes, (size_t)len, &field)) return NULL;
+  const jlong parts[] = {(jlong)field.label_len, field.revision, (jlong)(field.contents - (const uint8_t *)bytes)};
+  jlongArray result = (*env)->NewLongArray(env, 3);
+  if (result) (*env)->SetLongArrayRegion(env, result, 0, 3, parts);
+  return result;
+}
+
 JNIEXPORT jint JNICALL KOTLIN_FN(drain)(JNIEnv *env, jobject self) {
   (void)env; (void)self;
   return g_app ? axp_app_drain(g_app) : AXP_UI_CLOSED_SCENE;
@@ -240,6 +288,16 @@ static int smoke_pick(void *ctx, uint32_t node, int64_t value) {
   JNIEnv *env = ctx;
   const jboolean ok = (*env)->CallBooleanMethod(env, g_host, g_pick, (jint)node, (jlong)value);
   return !threw(env) && ok;
+}
+
+static int smoke_type(void *ctx, uint32_t node, const char *text) {
+  JNIEnv *env = ctx;
+  jbyteArray bytes = to_bytes(env, text);
+  if (!bytes) { threw(env); return 0; }
+  const jboolean ok = (*env)->CallBooleanMethod(env, g_host, g_type, (jint)node, bytes);
+  const int typed = !threw(env) && ok;
+  (*env)->DeleteLocalRef(env, bytes);
+  return typed;
 }
 
 static int smoke_read(void *ctx, uint32_t node, char *out, size_t capacity) {
@@ -271,7 +329,7 @@ JNIEXPORT void JNICALL KOTLIN_FN(smokeBegin)(JNIEnv *env, jobject self) {
 JNIEXPORT jint JNICALL KOTLIN_FN(smokeTick)(JNIEnv *env, jobject self) {
   (void)self;
   if (!g_app) return AXP_SMOKE_FAIL;
-  const axp_smoke_driver driver = {env, smoke_press, smoke_read, smoke_ready, smoke_pick};
+  const axp_smoke_driver driver = {env, smoke_press, smoke_read, smoke_ready, smoke_pick, smoke_type};
   return (jint)axp_smoke_tick(&g_smoke, g_app, &driver);
 }
 

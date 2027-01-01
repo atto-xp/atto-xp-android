@@ -17,7 +17,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.system.exitProcess
 
-/** Android Views adapter: AttoXP nodes as real LinearLayout, TextView, Button, Switch and SeekBar. */
+/** Android Views adapter: AttoXP nodes as real LinearLayout, TextView, Button, Switch, SeekBar and EditText. */
 class MainActivity : Activity() {
     private companion object {
         const val KIND_COLUMN = 1
@@ -26,6 +26,7 @@ class MainActivity : Activity() {
         const val KIND_BUTTON = 4
         const val KIND_SWITCH = 5
         const val KIND_SLIDER = 6
+        const val KIND_FIELD = 7
         const val UI_OK = 0
         const val UI_BAD_ARGUMENT = 101
         const val UI_UNSUPPORTED = 111
@@ -37,13 +38,19 @@ class MainActivity : Activity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val views = arrayOfNulls<View>(MAX_NODES + 1)
-    private lateinit var root: FrameLayout
+    private lateinit var root: AttoXPRoot
+
+    /**
+     * A removed field that the user is typing in. If the same commit creates it again,
+     * this view is used again: a new one would lose the cursor and unfinished input.
+     */
+    private var parked: AttoXPField? = null
     private var started = false
     private var firstFrameDrawn = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        root = FrameLayout(this)
+        root = AttoXPRoot(this)
         setContentView(root)
         root.viewTreeObserver.addOnDrawListener(object : ViewTreeObserver.OnDrawListener {
             override fun onDraw() {
@@ -99,6 +106,23 @@ class MainActivity : Activity() {
         handler.postDelayed({ exitProcess(if (status == SMOKE_PASS) 0 else 1) }, 8000)
     }
 
+    /** Every press goes through here, so a button never acts on old text. */
+    private fun finishTyping() {
+        views.forEach { if (it is AttoXPField && it.isFocused) it.finish() }
+    }
+
+    private fun press(hi: Long, lo: Long, generation: Long) {
+        finishTyping()
+        AttoXPNative.press(hi, lo, generation)
+    }
+
+    private fun discardParked() {
+        val field = parked ?: return
+        parked = null
+        field.hideKeyboard()
+        root.discard(field)
+    }
+
     /* ---- Called from attoxp_jni.c ---- */
 
     @Suppress("unused")
@@ -121,8 +145,8 @@ class MainActivity : Activity() {
             (views[parent] as? LinearLayout ?: return UI_UNSUPPORTED)
         val string = String(text, Charsets.UTF_8)
         val view: View = when (kind) {
-            KIND_COLUMN -> LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            KIND_ROW -> LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            KIND_COLUMN -> AttoXPGroup(this).apply { orientation = LinearLayout.VERTICAL }
+            KIND_ROW -> AttoXPGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
             KIND_TEXT -> TextView(this).apply {
                 setText(string)
                 textSize = 18f
@@ -130,32 +154,45 @@ class MainActivity : Activity() {
             KIND_BUTTON -> Button(this).apply {
                 setText(string)
                 isAllCaps = false
-                setOnClickListener { AttoXPNative.press(hi, lo, generation) }
+                setOnClickListener { press(hi, lo, generation) }
             }
-            KIND_SWITCH -> AttoXPSwitch(this) { AttoXPNative.press(hi, lo, generation) }.apply {
+            KIND_SWITCH -> AttoXPSwitch(this) { press(hi, lo, generation) }.apply {
                 if (!show(string)) return UI_BAD_ARGUMENT
             }
-            KIND_SLIDER -> AttoXPSlider(this) { AttoXPNative.pressSlider(hi, lo, generation, it) }.apply {
+            KIND_SLIDER -> AttoXPSlider(this) {
+                finishTyping()
+                AttoXPNative.pressSlider(hi, lo, generation, it)
+            }.apply {
                 if (!show(text)) return UI_BAD_ARGUMENT
+            }
+            KIND_FIELD -> {
+                val number = AttoXPNative.field(hi, lo, generation)
+                val field = parked?.takeIf { it.number == number } ?: AttoXPField(this, number)
+                field.token = longArrayOf(hi, lo, generation)
+                if (!field.show(text)) return UI_BAD_ARGUMENT
+                field
             }
             else -> return UI_UNSUPPORTED
         }
+        val reused = view === parked
+        if (reused) parked = null
         if (parent == 0) {
             val margin = (24 * resources.displayMetrics.density).toInt()
             val params = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             )
             params.setMargins(margin, margin * 2, margin, margin)
-            root.addView(view, params)
+            if (reused) root.adopt(view, params) else root.addView(view, params)
         } else {
-            // A SeekBar has no useful width of its own.
-            val width = if (view is AttoXPSlider) (240 * resources.displayMetrics.density).toInt()
+            // A SeekBar or an empty EditText has no useful width of its own.
+            val width = if (view is AttoXPSlider || view is AttoXPField) (240 * resources.displayMetrics.density).toInt()
                 else ViewGroup.LayoutParams.WRAP_CONTENT
             val params = LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT)
             val gap = (6 * resources.displayMetrics.density).toInt()
             params.setMargins(0, gap, gap, gap)
             // The parent type was checked before any view construction.
-            container!!.addView(view, params)
+            if (reused && container is AttoXPGroup) container.adopt(view, params) else
+                container!!.addView(view, params)
         }
         // Do not publish a partially attached or rejected node.
         views[id] = view
@@ -169,6 +206,7 @@ class MainActivity : Activity() {
         when (val view = views[id]) {
             is AttoXPSwitch -> if (!view.show(string)) return UI_BAD_ARGUMENT
             is AttoXPSlider -> if (!view.show(text)) return UI_BAD_ARGUMENT
+            is AttoXPField -> if (!view.show(text)) return UI_BAD_ARGUMENT
             is TextView -> view.text = string // Button is a TextView, and so is Switch.
             else -> return UI_UNSUPPORTED
         }
@@ -179,13 +217,26 @@ class MainActivity : Activity() {
     fun removeNode(id: Int): Int {
         if (!AttoXPNodeAdmission.validId(id, views.size)) return UI_UNSUPPORTED
         val view = views[id] ?: return UI_UNSUPPORTED
-        (view.parent as? ViewGroup)?.removeView(view)
+        val container = view.parent as? ViewGroup
+        if (view is AttoXPField && view.isFocused && container is AttoXPGroup) {
+            container.release(view)
+            parked = view
+        } else {
+            container?.removeView(view)
+        }
         views[id] = null
         return UI_OK
     }
 
     @Suppress("unused")
+    fun committed() {
+        discardParked()
+        views.forEach { if (it is AttoXPField) it.reportAgain() }
+    }
+
+    @Suppress("unused")
     fun quarantined(why: Int) {
+        discardParked()
         root.removeAllViews()
         root.addView(TextView(this).apply { text = "This app stopped (error $why)." })
     }
@@ -195,6 +246,7 @@ class MainActivity : Activity() {
 
     @Suppress("unused")
     fun smokePress(id: Int): Boolean {
+        (views.getOrNull(id) as? AttoXPField)?.let { return it.isShown && it.smokeEnter() }
         val button = views.getOrNull(id) as? Button ?: return false // Switch is a Button.
         if (!button.isShown) return false
         // A Switch has no click listener, so its performClick returns false.
@@ -230,6 +282,12 @@ class MainActivity : Activity() {
         val reached = slider.picked == value // letting go puts the slider back
         touch(MotionEvent.ACTION_UP, to)
         return reached
+    }
+
+    @Suppress("unused")
+    fun smokeType(id: Int, text: ByteArray): Boolean {
+        val field = views.getOrNull(id) as? AttoXPField ?: return false
+        return field.isShown && field.smokeType(String(text, Charsets.UTF_8))
     }
 
     @Suppress("unused")
