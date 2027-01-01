@@ -80,6 +80,8 @@ jobs:
         run: AXP_APP_NAME=navigation AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/navigation bash scripts/build.sh
       - name: Volume, a slider written in Atto, on real Android Views in the emulator
         run: AXP_APP_NAME=volume AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/volume bash scripts/build.sh
+      - name: Theme, a switch written in Atto, on real Android Views in the emulator
+        run: AXP_APP_NAME=theme AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/theme bash scripts/build.sh
       - name: Switch on a real Android Switch in the emulator
         run: |
           # The NDK's clang writes IR it can read back. One file serves both ABIs, so drop the CPU settings.
