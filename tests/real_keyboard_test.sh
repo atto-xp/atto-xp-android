@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Types "hel" on the emulator's own keyboard, presses the button in tests/press_app and
+# Types "hel" on the emulator's own keyboard, presses the button in the press app and
 # types one more "l". The press ends the unfinished word. A keyboard that isn't told
 # sends the whole word again, and the field shows "helhell".
 # Start the app first. Needs ANDROID_HOME and a running emulator.

@@ -29,3 +29,10 @@ atto-xp-examples apps/slider/smoke.c
 atto-xp-examples guest/greeting.ll
 atto-xp-examples guest/greeting.provenance.json
 atto-xp-examples apps/greeting/smoke.c
+atto-xp-examples guest/field.ll
+atto-xp-examples guest/field.provenance.json
+atto-xp-examples apps/field/smoke.c
+atto-xp-examples guest/press.ll
+atto-xp-examples guest/press.provenance.json
+atto-xp-examples apps/press/smoke.c
+atto-xp-examples apps/press/long_word_smoke.c
