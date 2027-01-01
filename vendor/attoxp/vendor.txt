@@ -20,3 +20,6 @@ atto-xp-examples apps/navigation/smoke.c
 atto-xp-examples guest/volume.ll
 atto-xp-examples guest/volume.provenance.json
 atto-xp-examples apps/volume/smoke.c
+atto-xp-examples guest/theme.ll
+atto-xp-examples guest/theme.provenance.json
+atto-xp-examples apps/theme/smoke.c
