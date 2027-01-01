@@ -19,6 +19,7 @@ fn check_source(jni: &str, kotlin: &str) -> Result<(), String> {
         if !jni.contains(part) { return Err(format!("JNI lifecycle guard absent: {part}")); }
     }
     for part in [
+        "current?.retire()\n        val status = AttoXPNative.start(this)",
         "val hadSession = started", "started = false",
         "handler.removeCallbacksAndMessages(null)",
         "if (hadSession) AttoXPNative.stop()",
@@ -85,5 +86,10 @@ fn main() -> ExitCode {
         eprintln!("handler lifecycle fence mutation not caught"); return ExitCode::from(1);
     }
     println!("ATTOXP_ANDROID_DRAIN_AFTER_DESTROY_MUTANT_CAUGHT");
+    let bad = kotlin.replace("current?.retire()", "");
+    if bad == kotlin || check_source(&jni, &bad).is_ok() {
+        eprintln!("old screen takeover mutation not caught"); return ExitCode::from(1);
+    }
+    println!("ATTOXP_ANDROID_OLD_SCREEN_TAKEOVER_MUTANT_CAUGHT");
     ExitCode::SUCCESS
 }

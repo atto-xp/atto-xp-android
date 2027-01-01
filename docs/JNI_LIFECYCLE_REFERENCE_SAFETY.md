@@ -35,3 +35,16 @@ each cycle and fails on JNI fatal errors or Java fatal exceptions. This
 exercises native start, JNI reference retirement, main-thread Handler
 cancellation and teardown repeatedly; it is **not** a sanitizer-level
 formal concurrency proof or an adversarial OS process sandbox test.
+
+## Starting again while the old screen exists
+
+The runtime runs one app at a time, but Android often creates a new
+`MainActivity` before it destroys the old one. The new one therefore stops
+the old one's app before it starts its own, and the old one's `onDestroy`
+then leaves the runtime alone. The app starts over; its state is not kept.
+
+`launchMode="singleTask"` keeps a second launch from opening a second copy:
+the screen that is already there comes back, with its state.
+
+`tests/restart_test.sh` checks both on the emulator, and checks that the new
+screen really was created before the old one was destroyed.

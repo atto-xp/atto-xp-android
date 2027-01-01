@@ -34,6 +34,9 @@ class MainActivity : Activity() {
         const val SMOKE_PASS = 1
         const val MAX_NODES = 128
         const val TAG = "AttoXP"
+
+        /** The screen the runtime draws on. It runs one app at a time. */
+        var current: MainActivity? = null
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -61,8 +64,11 @@ class MainActivity : Activity() {
                 handler.post { root.viewTreeObserver.removeOnDrawListener(listener) }
             }
         })
+        // Android often creates a new screen before it destroys the old one.
+        current?.retire()
         val status = AttoXPNative.start(this)
         started = status == UI_OK
+        if (started) current = this
         val smoke = intent.getBooleanExtra("axp_smoke", false)
         if (!started) {
             Log.e(TAG, "AXP_SMOKE FAIL start status=$status")
@@ -82,12 +88,18 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onDestroy() {
+    /** Stops this screen's app. Does nothing if another screen has already taken over. */
+    private fun retire() {
         // The UI turn is terminal before any pending Handler tasks can run.
         val hadSession = started
         started = false
         handler.removeCallbacksAndMessages(null)
         if (hadSession) AttoXPNative.stop()
+        if (current === this) current = null
+    }
+
+    override fun onDestroy() {
+        retire()
         if (intent.getBooleanExtra("axp_lifecycle_stress", false)) {
             Log.i(TAG, "ATTOXP_ANDROID_ACTIVITY_TEARDOWN_CONFIRMED")
         }
