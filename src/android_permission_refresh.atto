@@ -10,6 +10,8 @@ define module android_permission_refresh as
     return permitted(true,true,true,true,true) &&
       !permitted(true,true,false,true,true) &&
       !permitted(false,true,true,true,true) &&
-      !permitted(true,false,true,true,true);
+      !permitted(true,false,true,true,true) &&
+      !permitted(true,true,true,false,true) &&
+      !permitted(true,true,true,true,false);
   }
 end
