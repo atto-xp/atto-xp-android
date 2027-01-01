@@ -17,3 +17,6 @@ fc78b2e9b502b5b48a0824c145612f12da8b4f20300a7c5a6981b13287b8d463  atto-xp-exampl
 a231737c82b4a5e28f0e2a0c55dd9ce0d5932d540e8571592c8a2c255ad1073a  atto-xp-examples/guest/navigation.provenance.json
 a1a5e30359f677d63c728b3470496a42086c1f444b188146bbc6db1df825e7f3  atto-xp-examples/apps/counter/smoke.c
 24791bc6aa0b4e8ace138b31bb5796a933550369fa997a3c119e74b332a1b9d3  atto-xp-examples/apps/navigation/smoke.c
+a662c565dc2180b862bed84043f715766a729e7f834f53004c1018f5364f147c  atto-xp-examples/guest/volume.ll
+ac4b29409a76db768441a7c334e4fdeb838a19447fcb3eeadab1ff2e3e9442ad  atto-xp-examples/guest/volume.provenance.json
+03e5bb87bb55a5c2f9055b411f016c11fbaac769133d914f032db78ce0c17871  atto-xp-examples/apps/volume/smoke.c

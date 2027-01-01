@@ -17,3 +17,6 @@ atto-xp-examples guest/navigation.ll
 atto-xp-examples guest/navigation.provenance.json
 atto-xp-examples apps/counter/smoke.c
 atto-xp-examples apps/navigation/smoke.c
+atto-xp-examples guest/volume.ll
+atto-xp-examples guest/volume.provenance.json
+atto-xp-examples apps/volume/smoke.c
