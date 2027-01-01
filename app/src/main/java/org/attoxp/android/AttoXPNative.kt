@@ -8,6 +8,10 @@ internal object AttoXPNative {
 
     external fun start(host: MainActivity): Int
     external fun press(hi: Long, lo: Long, generation: Long): Int
+    external fun pressSlider(hi: Long, lo: Long, generation: Long, value: Long): Int
+
+    /** Value, min and max, or null if [text] is not a valid slider. */
+    external fun parseSlider(text: ByteArray): LongArray?
     external fun drain(): Int
     external fun stop()
     external fun smokeBegin()

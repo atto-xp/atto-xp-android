@@ -18,7 +18,7 @@ static pthread_mutex_t g_host_ref_mu = PTHREAD_MUTEX_INITIALIZER;
 static axp_app *g_app;
 static pthread_t g_ui_thread;
 static axp_smoke g_smoke;
-static jmethodID g_post_drain, g_create, g_set_text, g_remove, g_quarantined, g_press, g_read, g_ready;
+static jmethodID g_post_drain, g_create, g_set_text, g_remove, g_quarantined, g_press, g_read, g_ready, g_pick;
 
 /* post_drain alone can arrive off the UI thread, possibly on a detached one. */
 static JNIEnv *current_env(int *attached) {
@@ -154,9 +154,10 @@ JNIEXPORT jint JNICALL KOTLIN_FN(start)(JNIEnv *env, jobject self, jobject host)
   g_press = (*env)->GetMethodID(env, cls, "smokePress", "(I)Z");
   g_read = (*env)->GetMethodID(env, cls, "smokeRead", "(I)[B");
   g_ready = (*env)->GetMethodID(env, cls, "smokeReady", "()Z");
+  g_pick = (*env)->GetMethodID(env, cls, "smokePick", "(IJ)Z");
   (*env)->DeleteLocalRef(env, cls);
   const int unresolved = !g_post_drain || !g_create || !g_set_text ||
-      !g_remove || !g_quarantined || !g_press || !g_read || !g_ready;
+      !g_remove || !g_quarantined || !g_press || !g_read || !g_ready || !g_pick;
   if (threw(env) || unresolved) {
     drop_host(env);
     return AXP_UI_UNSUPPORTED;
@@ -190,6 +191,29 @@ JNIEXPORT jint JNICALL KOTLIN_FN(press)(JNIEnv *env, jobject self, jlong hi, jlo
   return axp_app_press(g_app, token);
 }
 
+JNIEXPORT jint JNICALL KOTLIN_FN(pressSlider)(JNIEnv *env, jobject self, jlong hi, jlong lo, jlong generation,
+                                             jlong value) {
+  (void)env; (void)self;
+  if (!g_app) return AXP_UI_CLOSED_SCENE;
+  const axp_ui_handle_v1 token = {(uint64_t)hi, (uint64_t)lo, (uint64_t)generation};
+  return axp_app_press_slider(g_app, token, value);
+}
+
+/* {value, min, max}, or null if the text is not a valid slider. */
+JNIEXPORT jlongArray JNICALL KOTLIN_FN(parseSlider)(JNIEnv *env, jobject self, jbyteArray text) {
+  (void)self;
+  jbyte bytes[AXP_UI_MAX_TEXT_BYTES];
+  const jsize len = (*env)->GetArrayLength(env, text);
+  if ((size_t)len > sizeof bytes) return NULL;
+  (*env)->GetByteArrayRegion(env, text, 0, len, bytes);
+  axp_wire_slider slider;
+  if (!axp_wire_parse_slider((const uint8_t *)bytes, (size_t)len, &slider)) return NULL;
+  const jlong parts[] = {slider.value, slider.min, slider.max};
+  jlongArray result = (*env)->NewLongArray(env, 3);
+  if (result) (*env)->SetLongArrayRegion(env, result, 0, 3, parts);
+  return result;
+}
+
 JNIEXPORT jint JNICALL KOTLIN_FN(drain)(JNIEnv *env, jobject self) {
   (void)env; (void)self;
   return g_app ? axp_app_drain(g_app) : AXP_UI_CLOSED_SCENE;
@@ -209,6 +233,12 @@ JNIEXPORT void JNICALL KOTLIN_FN(stop)(JNIEnv *env, jobject self) {
 static int smoke_press(void *ctx, uint32_t node) {
   JNIEnv *env = ctx;
   const jboolean ok = (*env)->CallBooleanMethod(env, g_host, g_press, (jint)node);
+  return !threw(env) && ok;
+}
+
+static int smoke_pick(void *ctx, uint32_t node, int64_t value) {
+  JNIEnv *env = ctx;
+  const jboolean ok = (*env)->CallBooleanMethod(env, g_host, g_pick, (jint)node, (jlong)value);
   return !threw(env) && ok;
 }
 
@@ -241,7 +271,7 @@ JNIEXPORT void JNICALL KOTLIN_FN(smokeBegin)(JNIEnv *env, jobject self) {
 JNIEXPORT jint JNICALL KOTLIN_FN(smokeTick)(JNIEnv *env, jobject self) {
   (void)self;
   if (!g_app) return AXP_SMOKE_FAIL;
-  const axp_smoke_driver driver = {env, smoke_press, smoke_read, smoke_ready};
+  const axp_smoke_driver driver = {env, smoke_press, smoke_read, smoke_ready, smoke_pick};
   return (jint)axp_smoke_tick(&g_smoke, g_app, &driver);
 }
 

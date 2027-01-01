@@ -4,6 +4,7 @@ atto-xp-abi include/attoxp_wire_v1.h
 atto-xp-abi native/attoxp_wire.c
 atto-xp-abi native/attoxp_guest_glue.c
 atto-xp-runtime include/attoxp_app.h
+atto-xp-runtime include/attoxp_cond.h
 atto-xp-runtime include/attoxp_handle_table.h
 atto-xp-runtime include/attoxp_mutex.h
 atto-xp-runtime include/attoxp_smoke.h
