@@ -120,7 +120,11 @@ internal class AttoXPField(context: Context, val number: Long) : EditText(contex
 
     /** For a press, which must see the text the user sees. */
     fun finish() {
-        clearComposingText()
+        if (isComposing()) {
+            clearComposingText()
+            // Otherwise the keyboard sends the whole word again with the next letter.
+            keyboard().restartInput(this)
+        }
         report()
     }
 
