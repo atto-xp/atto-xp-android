@@ -93,6 +93,11 @@ jobs:
           mkdir -p .build
           "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --target=x86_64-linux-android24 -std=c11 -O1 -S -emit-llvm tests/slider_app/guest.c -o - | sed -E '/^target /d; s/"(target-cpu|target-features|tune-cpu)"="[^"]*"//g' > .build/slider.ll
           AXP_APP_NAME=slider AXP_GUEST_LL=$PWD/.build/slider.ll AXP_SMOKE_C=$PWD/tests/slider_app/smoke.c AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/slider bash scripts/build.sh
+      - name: Text field on a real EditText in the emulator
+        run: |
+          mkdir -p .build
+          "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --target=x86_64-linux-android24 -std=c11 -O1 -S -emit-llvm tests/field_app/guest.c -o - | sed -E '/^target /d; s/"(target-cpu|target-features|tune-cpu)"="[^"]*"//g' > .build/field.ll
+          AXP_APP_NAME=field AXP_GUEST_LL=$PWD/.build/field.ll AXP_SMOKE_C=$PWD/tests/field_app/smoke.c AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/field bash scripts/build.sh
       - name: Execute twelve Android activity native-JNI stop plus pending drain cycles
         shell: bash
         run: |
