@@ -104,6 +104,10 @@ jobs:
           "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --target=x86_64-linux-android24 -std=c11 -O1 -S -emit-llvm tests/press_app/guest.c -o - | sed -E '/^target /d; s/"(target-cpu|target-features|tune-cpu)"="[^"]*"//g' > .build/press.ll
           AXP_APP_NAME=press AXP_GUEST_LL=$PWD/.build/press.ll AXP_SMOKE_C=$PWD/tests/press_app/smoke.c AXP_ACTION=run AXP_OUT=$PWD/.build/android/press bash scripts/build.sh
           AXP_OUT=$PWD/.build/android/press bash tests/real_keyboard_test.sh
+      - name: End a word that makes the text too long
+        run: |
+          # Uses the guest that the step above compiled.
+          AXP_APP_NAME=long-word AXP_GUEST_LL=$PWD/.build/press.ll AXP_SMOKE_C=$PWD/tests/press_app/long_word_smoke.c AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/long-word bash scripts/build.sh
       - name: Execute twelve Android activity native-JNI stop plus pending drain cycles
         shell: bash
         run: |
