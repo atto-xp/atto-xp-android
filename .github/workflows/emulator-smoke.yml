@@ -82,17 +82,8 @@ jobs:
         run: AXP_APP_NAME=volume AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/volume bash scripts/build.sh
       - name: Theme, a switch written in Atto, on real Android Views in the emulator
         run: AXP_APP_NAME=theme AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/theme bash scripts/build.sh
-      - name: Switch on a real Android Switch in the emulator
-        run: |
-          # The NDK's clang writes IR it can read back. One file serves both ABIs, so drop the CPU settings.
-          mkdir -p .build
-          "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --target=x86_64-linux-android24 -std=c11 -O1 -S -emit-llvm tests/switch_app/guest.c -o - | sed -E '/^target /d; s/"(target-cpu|target-features|tune-cpu)"="[^"]*"//g' > .build/switch.ll
-          AXP_APP_NAME=switch AXP_GUEST_LL=$PWD/.build/switch.ll AXP_SMOKE_C=$PWD/tests/switch_app/smoke.c AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/switch bash scripts/build.sh
-      - name: Slider on a real SeekBar in the emulator
-        run: |
-          mkdir -p .build
-          "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --target=x86_64-linux-android24 -std=c11 -O1 -S -emit-llvm tests/slider_app/guest.c -o - | sed -E '/^target /d; s/"(target-cpu|target-features|tune-cpu)"="[^"]*"//g' > .build/slider.ll
-          AXP_APP_NAME=slider AXP_GUEST_LL=$PWD/.build/slider.ll AXP_SMOKE_C=$PWD/tests/slider_app/smoke.c AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/slider bash scripts/build.sh
+      - name: Slider limits and large values, in Atto, on a real SeekBar in the emulator
+        run: AXP_APP_NAME=slider AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/slider bash scripts/build.sh
       - name: Execute twelve Android activity native-JNI stop plus pending drain cycles
         shell: bash
         run: |
