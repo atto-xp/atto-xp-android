@@ -1,6 +1,7 @@
 package org.attoxp.android
 
 import android.content.Context
+import android.view.MotionEvent
 import android.widget.SeekBar
 import android.widget.Switch
 
@@ -33,6 +34,7 @@ internal class AttoXPSwitch(context: Context, private val press: () -> Unit) : S
 internal class AttoXPSlider(context: Context, private val press: (Long) -> Unit) : SeekBar(context) {
     private var guest = longArrayOf(0, 0, 1) // value, min, max
     private var dragging = false
+    private var cancelled = false
 
     val guestValue get() = guest[0]
     val picked get() = guest[1] + progress
@@ -45,7 +47,7 @@ internal class AttoXPSlider(context: Context, private val press: (Long) -> Unit)
 
             override fun onStopTrackingTouch(bar: SeekBar) {
                 dragging = false
-                report()
+                if (cancelled) showGuestValue() else report()
             }
 
             // Arrow keys and TalkBack change the value without a drag.
@@ -63,6 +65,12 @@ internal class AttoXPSlider(context: Context, private val press: (Long) -> Unit)
         // Leave the thumb under the finger; letting go puts it back.
         if (!dragging) showGuestValue()
         return true
+    }
+
+    /** SeekBar ends an interrupted drag like a finished one, so tell them apart here. */
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        cancelled = event.actionMasked == MotionEvent.ACTION_CANCEL
+        return super.onTouchEvent(event)
     }
 
     /** The text form the guest uses, with the value the widget shows. */

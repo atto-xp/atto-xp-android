@@ -219,6 +219,12 @@ class MainActivity : Activity() {
             slider.dispatchTouchEvent(event)
             event.recycle()
         }
+        // First a drag to the middle that Android interrupts: the slider goes back. If it
+        // reported the middle value, the guest would take it and the pinned trace would differ.
+        touch(MotionEvent.ACTION_DOWN, from)
+        touch(MotionEvent.ACTION_MOVE, from + track / 2f)
+        touch(MotionEvent.ACTION_CANCEL, from + track / 2f)
+        if (slider.picked != slider.guestValue) return false
         touch(MotionEvent.ACTION_DOWN, from)
         touch(MotionEvent.ACTION_MOVE, to)
         val reached = slider.picked == value // letting go puts the slider back
