@@ -19,7 +19,7 @@ fn check_source(jni: &str, kotlin: &str) -> Result<(), String> {
         if !jni.contains(part) { return Err(format!("JNI lifecycle guard absent: {part}")); }
     }
     for part in [
-        "current?.retire()\n        val status = AttoXPNative.start(this)",
+        "current?.retire()\n        val status = AttoXPNative.start(screen)",
         "val hadSession = started", "started = false",
         "handler.removeCallbacksAndMessages(null)",
         "if (hadSession) AttoXPNative.stop()",

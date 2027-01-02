@@ -36,3 +36,12 @@ atto-xp-examples guest/press.ll
 atto-xp-examples guest/press.provenance.json
 atto-xp-examples apps/press/smoke.c
 atto-xp-examples apps/press/long_word_smoke.c
+atto-xp-runtime include/attoxp_process.h
+atto-xp-runtime include/attoxp_screen_smoke.h
+atto-xp-runtime include/attoxp_atto_app.h
+atto-xp-runtime native/attoxp_process.c
+atto-xp-runtime native/attoxp_screen_smoke.c
+atto-xp-runtime native/attoxp_atto_app.c
+atto-xp-examples guest/todo.ll
+atto-xp-examples guest/todo.provenance.json
+atto-xp-examples apps/todo/smoke.c

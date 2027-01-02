@@ -4,6 +4,22 @@ Kotlin/Android Views and JNI bridge for compiled AttoLang guest code.
 
 **Status:** `app/` runs any `.atto` guest on real Android Views over JNI, built with `scripts/build.sh`. Release signing is not implemented. `native/AttoXPCounterView.kt` is the older hand-written counter slice.
 
+## An app that is an Atto process
+
+An app can be a whole Atto process with several actors and several screens. Each screen it
+opens covers the others, and Back closes it. `apps/todo` in atto-xp-examples is one:
+
+```sh
+bash scripts/build-atto-app.sh vendor/attoxp/atto-xp-examples/guest/todo.ll /path/to/atto-source.llvm .build/todo-process
+AXP_ATTO_APP=$PWD/.build/todo-process \
+AXP_ATTO_INCLUDE=/path/to/atto-source.llvm/src/main/cpp/oreslang/runtime \
+AXP_APP_NAME=todo AXP_ACTION=run bash scripts/build.sh
+```
+
+`AXP_ABIS=arm64-v8a` makes both steps faster. The process lives as long as the Android
+process, not as long as an activity: a new activity shows the same screens again. The app may
+keep files in its `filesDir`. Android can end it at any time without telling it, so it should
+save after each change.
 
 ## Scope
 
