@@ -21,6 +21,11 @@ define module android_lifecycle as
       !can_apply_view(2,true,true,true,true) &&
       !can_apply_view(1,true,true,false,true) &&
       can_release_jni_ref(false,true,true) &&
-      !can_release_jni_ref(false,false,true);
+      !can_release_jni_ref(false,false,true) &&
+      !can_apply_view(1,false,true,true,true) &&
+      !can_apply_view(1,true,false,true,true) &&
+      !can_apply_view(1,true,true,true,false) &&
+      can_release_jni_ref(true,false,true) &&
+      !can_release_jni_ref(true,false,false);
   }
 end

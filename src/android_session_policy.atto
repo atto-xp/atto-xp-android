@@ -11,6 +11,10 @@ define module android_session_policy as
     return can_commit(true,true,true,true,false,1,1) &&
       !can_commit(false,true,true,true,false,1,1) &&
       !can_commit(true,true,true,true,true,1,1) &&
-      !can_commit(true,true,true,true,false,1,2);
+      !can_commit(true,true,true,true,false,1,2) &&
+      !can_commit(true,false,true,true,false,1,1) &&
+      !can_commit(true,true,false,true,false,1,1) &&
+      !can_commit(true,true,true,false,false,1,1) &&
+      !can_commit(true,true,true,true,false,-1,-1);
   }
 end

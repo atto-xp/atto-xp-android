@@ -30,6 +30,13 @@ define module android_admission as
       !may_use_platform_resource(false,true,true,true) &&
       reference_usable(true,true,false) &&
       !reference_usable(true,false,false) &&
-      !reference_usable(false,true,false);
+      !reference_usable(false,true,false) &&
+      !may_mutate_view(true,true,false,true,true) &&
+      !may_mutate_view(true,true,true,false,true) &&
+      !may_mutate_view(true,true,true,true,false) &&
+      !may_use_platform_resource(true,false,true,true) &&
+      !may_use_platform_resource(true,true,false,true) &&
+      !may_use_platform_resource(true,true,true,false) &&
+      reference_usable(true,false,true);
   }
 end
