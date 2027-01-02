@@ -96,6 +96,25 @@ jobs:
         run: |
           examples=$PWD/vendor/attoxp/atto-xp-examples
           AXP_APP_NAME=long-word AXP_GUEST_LL=$examples/guest/press.ll AXP_SMOKE_C=$examples/apps/press/long_word_smoke.c AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/long-word bash scripts/build.sh
+      # The runtime of an app that is an Atto process. A commit of atto-source.llvm.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2, fixed upstream commit
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: 07bd66cee53d59a260560f20442d3862e97494ff
+          path: .build/atto-source.llvm
+          persist-credentials: false
+      - name: To-do, an Atto process with two screens, on real Android Views in the emulator
+        env:
+          AXP_ATTO_INCLUDE: ${{ github.workspace }}/.build/atto-source.llvm/src/main/cpp/oreslang/runtime
+          AXP_ATTO_APP: ${{ github.workspace }}/.build/todo-process
+          AXP_ABIS: x86_64
+        run: |
+          bash scripts/build-atto-app.sh vendor/attoxp/atto-xp-examples/guest/todo.ll .build/atto-source.llvm .build/todo-process
+          AXP_APP_NAME=todo AXP_ACTION=smoke AXP_OUT=$PWD/.build/android/todo bash scripts/build.sh
+      - name: The process of an app goes on with a new activity and after Back
+        run: AXP_OUT=$PWD/.build/android/todo-process bash tests/todo_process_test.sh
+      - name: To-do keeps its list from one start to the next
+        run: AXP_OUT=$PWD/.build/android/todo-save bash tests/todo_save_test.sh
       - name: Start the app again while its old screen still exists
         run: |
           AXP_APP_NAME=counter AXP_ACTION=run AXP_OUT=$PWD/.build/android/restart bash scripts/build.sh
@@ -151,5 +170,6 @@ jobs:
           path: |
             .build/android/*/smoke.png
             .build/android/restart/*.png
+            .build/android/todo-process/*.png
             emulator.log
             .build/android/lifecycle/*.log

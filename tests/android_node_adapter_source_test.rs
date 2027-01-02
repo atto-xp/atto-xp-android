@@ -34,8 +34,8 @@ fn check_source(activity: &str) -> Result<(), String> {
     Ok(())
 }
 fn main() -> ExitCode {
-    let original = fs::read_to_string("app/src/main/java/org/attoxp/android/MainActivity.kt")
-        .unwrap_or_else(|e| { eprintln!("cannot read MainActivity.kt: {e}"); std::process::exit(1) });
+    let original = fs::read_to_string("app/src/main/java/org/attoxp/android/AttoXPScreen.kt")
+        .unwrap_or_else(|e| { eprintln!("cannot read AttoXPScreen.kt: {e}"); std::process::exit(1) });
     if let Err(e) = check_source(&original) {
         eprintln!("production guards failed: {e}"); return ExitCode::from(1);
     }

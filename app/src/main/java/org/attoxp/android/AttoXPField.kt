@@ -56,7 +56,7 @@ internal class AttoXPRoot(context: Context) : FrameLayout(context) {
  * One line of text. The user's typing stays as it is; only a new revision from the
  * guest replaces it. [number] names the field, also when its node is rebuilt.
  */
-internal class AttoXPField(context: Context, val number: Long) : EditText(context) {
+internal class AttoXPField(context: Context, private val screen: AttoXPScreen, val number: Long) : EditText(context) {
     private companion object {
         const val MAX_BYTES = 256 // AXP_UI_MAX_FIELD_BYTES
         const val UI_BAD_ARGUMENT = 101 // AXP_UI_BAD_ARGUMENT
@@ -84,7 +84,7 @@ internal class AttoXPField(context: Context, val number: Long) : EditText(contex
             // The soft keyboard sends no event. A real Enter key sends down and up.
             if (event == null || event.action == KeyEvent.ACTION_DOWN) {
                 finish()
-                AttoXPNative.press(token[0], token[1], token[2])
+                AttoXPNative.press(screen.app, token[0], token[1], token[2])
             }
             event != null // otherwise Android closes the keyboard
         }
@@ -112,7 +112,7 @@ internal class AttoXPField(context: Context, val number: Long) : EditText(contex
     private fun report() {
         if (!isComposing()) tidy()
         val bytes = text.toString().toByteArray(Charsets.UTF_8)
-        val result = AttoXPNative.edit(token[0], token[1], token[2], revision, bytes)
+        val result = AttoXPNative.edit(screen.app, token[0], token[1], token[2], revision, bytes)
         unsent = result == UI_QUOTA || result == UI_BAD_ARGUMENT // the second if it is too long
     }
 
@@ -179,6 +179,7 @@ internal class AttoXPField(context: Context, val number: Long) : EditText(contex
 
     private var interrupted = false
     private var leftUnfinished = false
+    var smokeStartsOver = false
 
     override fun onFocusChanged(focused: Boolean, direction: Int, previous: Rect?) {
         super.onFocusChanged(focused, direction, previous)
@@ -197,7 +198,8 @@ internal class AttoXPField(context: Context, val number: Long) : EditText(contex
      * there only ends the word, as a keyboard does when the user taps elsewhere.
      */
     fun smokeType(wanted: String): Boolean {
-        if (text.isEmpty()) {
+        if (text.isEmpty() || smokeStartsOver) {
+            smokeStartsOver = false
             if (!requestFocus()) return false
             keyboard().showSoftInput(this, 0)
             interrupted = false
@@ -223,7 +225,13 @@ internal class AttoXPField(context: Context, val number: Long) : EditText(contex
         return text.toString() == wanted
     }
 
+    /** While a word is unfinished, a keyboard's Enter only ends it, and the next one is the action. */
     fun smokeEnter(): Boolean {
+        if (isComposing()) {
+            val input = super.onCreateInputConnection(EditorInfo()) ?: return false
+            leftUnfinished = false
+            return input.finishComposingText()
+        }
         onEditorAction(EditorInfo.IME_ACTION_DONE)
         return true
     }
