@@ -5,6 +5,10 @@ plugins {
 
 val axpApp = providers.gradleProperty("axpApp").getOrElse("counter")
 val axpGuest = providers.gradleProperty("axpGuestLl").orNull
+// An app that is an Atto process: see scripts/build-atto-app.sh.
+val axpAttoApp = providers.gradleProperty("axpAttoApp").orNull
+val axpAttoInclude = providers.gradleProperty("axpAttoInclude").orNull
+val axpAbis = providers.gradleProperty("axpAbis").getOrElse("arm64-v8a,x86_64").split(",")
 val axpSmokeC = providers.gradleProperty("axpSmokeC").orNull
 
 android {
@@ -18,12 +22,13 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        ndk { abiFilters += axpAbis }
         externalNativeBuild {
             cmake {
                 val args = mutableListOf("-DAXP_APP=$axpApp")
                 axpGuest?.let { args += "-DAXP_GUEST_LL=$it" }
                 axpSmokeC?.let { args += "-DAXP_SMOKE_C=$it" }
+                axpAttoApp?.let { args += listOf("-DAXP_ATTO_APP=$it", "-DAXP_ATTO_INCLUDE=$axpAttoInclude") }
                 arguments += args
             }
         }

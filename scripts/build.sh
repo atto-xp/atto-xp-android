@@ -2,6 +2,10 @@
 # Builds a real APK; AXP_ACTION=smoke also installs it on the connected emulator
 # or device and drives the real widgets. Needs ANDROID_HOME, an NDK and JDK 17.
 # `axp` sets these; the defaults build a vendored example.
+#
+# An app that is an Atto process comes as the folder that scripts/build-atto-app.sh makes:
+# name it in AXP_ATTO_APP, and the folder of AttoAppHostV1.h in AXP_ATTO_INCLUDE. AXP_ABIS
+# chooses ABIs, for example arm64-v8a.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 app="${AXP_APP_NAME:-counter}"
@@ -25,6 +29,8 @@ fi
 args=(-p "$root" --no-daemon --console=plain ":app:assembleDebug" "-PaxpApp=$app")
 [ -n "${AXP_GUEST_LL:-}" ] && args+=("-PaxpGuestLl=$AXP_GUEST_LL")
 [ -n "${AXP_SMOKE_C:-}" ] && args+=("-PaxpSmokeC=$AXP_SMOKE_C")
+[ -n "${AXP_ABIS:-}" ] && args+=("-PaxpAbis=$AXP_ABIS")
+[ -n "${AXP_ATTO_APP:-}" ] && args+=("-PaxpAttoApp=$AXP_ATTO_APP" "-PaxpAttoInclude=${AXP_ATTO_INCLUDE:?names the folder of AttoAppHostV1.h}")
 "$gradle_home/bin/gradle" "${args[@]}"
 # Recheck the exact compiler guest bytes after the platform build.
 bash "$root/scripts/verify-pinned-guest.sh"
@@ -43,7 +49,7 @@ case "$action" in
   run) "$adb" shell am start -n "$pkg/org.attoxp.android.MainActivity" ;;
   smoke)
     "$adb" shell am force-stop "$pkg"
-    "$adb" shell am start -n "$pkg/org.attoxp.android.MainActivity" --ez axp_smoke true >/dev/null
+    "$adb" shell am start -n "$pkg/org.attoxp.android.MainActivity" --ez axp_smoke true --ei axp_smoke_start "${AXP_SMOKE:-1}" >/dev/null # the app's smoke.c may have more tests
     line=""
     for _ in $(seq 1 300); do
       line="$("$adb" logcat -d -s AttoXP:* | grep -m1 'AXP_SMOKE' || true)"
